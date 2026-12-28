@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Echo ruler test</title>
+<meta name="claude:search" content="A phone sonar test bench. It plays high pitched chirps through the speaker, listens for the echo with the microphone, and measures how far the phone slid toward a wall. It logs repeated trials with error against a ruler and checks how high the speaker and mic can go. Styled like a yellow tape measure.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700&family=Barlow:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light;--bg:#fff;--ink:#171611;--tape:#ffd012;--on:#171611;--red:#c4201a;--soft:#f1eee3;--line:#cfcabb}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#191813;--ink:#f6f1df;--tape:#e9bb00;--on:#171611;--red:#ff7466;--soft:#2a2820;--line:#57534a}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#191813;--ink:#f6f1df;--tape:#e9bb00;--on:#171611;--red:#ff7466;--soft:#2a2820;--line:#57534a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+section,header{padding:24px max(16px,calc(50vw - 380px))}
+h1,h2,.big{font-family:"Barlow Condensed",Impact,sans-serif;font-weight:700;line-height:1.05;margin:0}
+h1{font-size:40px}h2{font-size:28px;margin-bottom:10px}p{margin:8px 0;max-width:66ch}
+button,select,input{font:600 16px Barlow,system-ui,sans-serif;min-height:48px;border-radius:6px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);padding:8px 14px;width:100%}
+button.go{background:var(--ink);color:var(--bg)}button:disabled{opacity:.4}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-top:12px}label{font-size:14px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+header{background:var(--tape);color:var(--on)}header canvas{width:100%;height:190px;display:block;margin-top:12px}
+header .big{font-size:52px}header button{border-color:#171611;background:transparent;color:#171611}header button.go{background:#171611;color:#ffd012}
+#msg{min-height:48px;font-weight:600}
+</style>
+<header>
+<h1>Echo ruler test</h1>
+<p>Can a phone's speaker and mic measure a 200 mm slide?</p>
+<canvas id="plot" role="img" aria-label="Echo strength by distance from the phone"></canvas>
+<div class="big" id="live">Not started</div>
+<p id="msg" role="status">Open this page in Safari. It cannot use the mic inside the Claude app.</p>
+<button class="go" id="power">Start sound and mic</button>
+</header>
+<section>
+<h2>Run a trial</h2>
+<p>Lay the phone flat on a table beside a ruler, with the charging port facing a wall or a big hardcover book. Start about 400 mm away. Take the case off if it covers the speaker holes.</p>
+<div class="row">
+<button id="a" disabled>Mark start</button>
+<button id="b" disabled>Mark end</button>
+</div>
+<p>Tap Mark start and let go. When it says to, slide the phone straight toward the wall by your exact ruler distance, then tap Mark end and let go.</p>
+<div class="row">
+<label>Ruler distance (mm)<input id="known" type="number" inputmode="decimal" value="200" min="10" max="600"></label>
+<label>Air temperature (°F)<input id="temp" type="number" inputmode="decimal" value="68" min="0" max="120"></label>
+<label>Chirp<select id="mode"><option value="hi">Quiet, 17 to 22 kHz</option><option value="lo">Audible, 6 to 20 kHz</option></select></label>
+<label>Speaker<select id="side"><option value="both">Both</option><option value="l">Left channel</option><option value="r">Right channel</option></select></label>
+</div>
+<div class="row"><button id="bg" disabled>Cancel phone's own echo</button></div>
+<p>Optional: aim the port at open space with nothing within 1.5 m, then tap this. It removes echoes from the phone itself.</p>
+</section>
+<style>#res{background:var(--soft)}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:8px 4px;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}#sum{font-size:34px}</style>
+<section id="res">
+<h2>Results</h2>
+<div class="big" id="sum">No trials yet</div>
+<p id="note">Do at least 10 before trusting the average.</p>
+<table><thead><tr><th>Trial</th><th>Ruler</th><th>Sound</th><th>Error</th></tr></thead><tbody id="rows"></tbody></table>
+<div class="row"><button id="copy">Copy results</button><button id="undo">Undo last</button><button id="clear">Clear all</button></div>
+</section>
+<style>.bar{display:grid;grid-template-columns:62px minmax(0,1fr) 62px;gap:8px;align-items:center;margin:5px 0;font-size:15px}.bar i{display:block;height:18px;background:var(--tape)}.bar span:last-child{text-align:right}</style>
+<section>
+<h2>How high can this phone go?</h2>
+<p>Plays a short tone at each pitch and checks how far the mic hears it above the room noise. Pets may hear it, so keep them and your ears away from the speaker.</p>
+<button id="sweep" disabled>Run pitch test</button>
+<div id="bars" style="margin-top:14px"></div>
+</section>
+<script id="dsp">
+const UP=4;
+function fft(re,im,inv){const n=re.length;for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t}}
+for(let L=2;L<=n;L<<=1){const a=(inv?2:-2)*Math.PI/L,h=L>>1;for(let k=0;k<h;k++){const c=Math.cos(a*k),s=Math.sin(a*k);for(let i=k;i<n;i+=L){const j=i+h,x=re[j]*c-im[j]*s,y=re[j]*s+im[j]*c;re[j]=re[i]-x;im[j]=im[i]-y;re[i]+=x;im[i]+=y}}}}
+function band(N,sr,f0,f1){const k0=Math.ceil(f0*N/sr),k1=Math.floor(Math.min(f1,sr*.47)*N/sr),K=k1-k0;return{N,sr,k0,K,ph:k=>-Math.PI*k*k/K}}
+function chirp(b){const re=new Float64Array(b.N),im=new Float64Array(b.N);for(let k=0;k<=b.K;k++){const c=Math.cos(b.ph(k)),s=Math.sin(b.ph(k)),i=b.k0+k;re[i]=c;im[i]=s;re[b.N-i]=c;im[b.N-i]=-s}
+fft(re,im,true);let m=0;for(const v of re)m=Math.max(m,Math.abs(v));return Float32Array.from(re,v=>v/m*.9)}
+function toTime(b,G){const M=b.N*UP,re=new Float64Array(M),im=new Float64Array(M);for(let k=0;k<=b.K;k++){re[b.k0+k]=G.re[k];im[b.k0+k]=G.im[k]}fft(re,im,true);const a=new Float64Array(M);for(let i=0;i<M;i++)a[i]=Math.hypot(re[i],im[i]);return a}
+function at(b,G,t){let x=0,y=0;const w=2*Math.PI*t/(b.N*UP);for(let k=0;k<=b.K;k++){const c=Math.cos(w*(b.k0+k)),s=Math.sin(w*(b.k0+k));x+=G.re[k]*c-G.im[k]*s;y+=G.re[k]*s+G.im[k]*c}return[x,y]}
+function vertex(a,i){const n=a.length,l=a[(i-1+n)%n],m=a[i],r=a[(i+1)%n],d=l-2*m+r;return i+(d?(l-r)/2/d:0)}
+// One period in, impulse response out, shifted and scaled so the direct speaker-to-mic sound sits at time 0 with value 1.
+function respond(b,frame){const re=Float64Array.from(frame),im=new Float64Array(b.N);fft(re,im,false);const G={re:new Float64Array(b.K+1),im:new Float64Array(b.K+1)};
+for(let k=0;k<=b.K;k++){const w=.5-.5*Math.cos(2*Math.PI*k/b.K),c=Math.cos(b.ph(k)),s=Math.sin(b.ph(k)),i=b.k0+k;G.re[k]=w*(re[i]*c+im[i]*s);G.im[k]=w*(im[i]*c-re[i]*s)}
+const a=toTime(b,G);let p=0;for(let i=1;i<a.length;i++)if(a[i]>a[p])p=i;const t=vertex(a,p),[x,y]=at(b,G,t),q=x*x+y*y||1;
+for(let k=0;k<=b.K;k++){const w=2*Math.PI*t*(b.k0+k)/(b.N*UP),c=Math.cos(w),s=Math.sin(w),u=G.re[k]*c-G.im[k]*s,v=G.re[k]*s+G.im[k]*c;G.re[k]=(u*x+v*y)/q;G.im[k]=(v*x-u*y)/q}return G}
+function average(b,data,bg){const n=Math.floor(data.length/b.N),S={re:new Float64Array(b.K+1),im:new Float64Array(b.K+1)};for(let f=0;f<n;f++){const G=respond(b,data.subarray(f*b.N,(f+1)*b.N));for(let k=0;k<=b.K;k++){S.re[k]+=G.re[k]/n;S.im[k]+=G.im[k]/n}}
+if(bg)for(let k=0;k<=b.K;k++){S.re[k]-=bg.re[k];S.im[k]-=bg.im[k]}return S}
+const speed=f=>331.3*Math.sqrt(1+(f-32)/1.8/273.15);
+const mmPer=(b,c)=>c/(b.sr*UP)/2*1000;
+function echo(b,G,c,lo=100,hi=800){const a=toTime(b,G),u=mmPer(b,c),i0=Math.floor(lo/u),i1=Math.ceil(hi/u);let p=-1;for(let i=i0+1;i<i1;i++)if(a[i]>=a[i-1]&&a[i]>a[i+1]&&(p<0||a[i]>a[p]))p=i;
+if(p<0)return null;const t=vertex(a,p),[x,y]=at(b,G,t),s=Array.from(a.subarray(i0,i1)).sort((m,n)=>m-n);return{mm:t*u,phase:Math.atan2(y,x),snr:a[p]/(s[s.length>>1]||1e-12),a}}
+// Envelope gives the coarse distance; carrier phase sharpens it (valid while the coarse error is under half a cycle).
+function moved(b,A,B,c){const f=(b.k0+b.K/2)*b.sr/b.N;let d=A.phase-B.phase;d-=2*Math.PI*Math.round(d/2/Math.PI);const coarse=A.mm-B.mm;return{coarse,fine:coarse-d/(2*Math.PI*f)*c/2*1000}}
+</script>
+<script>{
+const $=i=>document.getElementById(i),N=2048,store='echo-ruler-1';
+let ctx,src,stream,ring,total=0,b,bg=null,start=null,busy=false,timer,trials=[],last=null;
+const ids=['known','temp','mode','side'];
+try{const s=JSON.parse(localStorage.getItem(store)||'{}');trials=Array.isArray(s.t)?s.t:[];ids.forEach(i=>{if(s[i]!=null)$(i).value=s[i]})}catch{}
+const save=()=>{try{localStorage.setItem(store,JSON.stringify({t:trials,...Object.fromEntries(ids.map(i=>[i,$(i).value]))}))}catch{}};
+const say=t=>$('msg').textContent=t,wait=ms=>new Promise(r=>setTimeout(r,ms)),c=()=>speed(+$('temp').value||68);
+const lock=v=>{busy=v;['a','bg','sweep','mode','side'].forEach(i=>$(i).disabled=v||(!ctx&&!['mode','side'].includes(i)));$('b').disabled=v||!start};
+function push(x){for(let i=0;i<x.length;i++)ring[(total+i)%ring.length]=x[i];total+=x.length}
+function latest(n){const o=new Float32Array(n);for(let i=0;i<n;i++)o[i]=ring[(total-n+i+ring.length*4)%ring.length];return o}
+async function take(n){const goal=total+n,t=Date.now();while(total<goal){if(!ctx||Date.now()-t>6000)throw Error('The mic stopped sending sound. Tap Stop, then start again.');await wait(30)}return latest(n)}
+function play(buf,loop=true){hush();src=ctx.createBufferSource();src.buffer=buf;src.loop=loop;src.connect(ctx.destination);src.start()}
+function hush(){try{src&&src.stop()}catch{}src=null}
+function sound(data){const s=$('side').value,B=ctx.createBuffer(2,data.length,ctx.sampleRate);if(s!='r')B.copyToChannel(data,0);if(s!='l')B.copyToChannel(data,1);return B}
+function setChirp(){start=null;bg=null;if(!ctx)return;b=$('mode').value=='hi'?band(N,ctx.sampleRate,17000,22000):band(N,ctx.sampleRate,6000,20000);play(sound(chirp(b)));lock(busy)}
+async function on(){
+  $('power').disabled=true;
+  try{
+    if(!navigator.mediaDevices?.getUserMedia)throw{name:'NotAllowedError'};
+    ctx=new (window.AudioContext||webkitAudioContext)({latencyHint:'interactive'});ctx.resume();
+    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}});
+    await ctx.resume();ring=new Float32Array(ctx.sampleRate*4);total=0;
+    const mic=ctx.createMediaStreamSource(stream),mute=ctx.createGain();mute.gain.value=0;let node;
+    try{const u=URL.createObjectURL(new Blob(["registerProcessor('tap',class extends AudioWorkletProcessor{process(i){const x=i[0][0];if(x)this.port.postMessage(x.slice());return true}})"],{type:'text/javascript'}));await ctx.audioWorklet.addModule(u);node=new AudioWorkletNode(ctx,'tap');node.port.onmessage=e=>push(e.data)}
+    catch{node=ctx.createScriptProcessor(2048,1,1);node.onaudioprocess=e=>push(e.inputBuffer.getChannelData(0))}
+    mic.connect(node);node.connect(mute);mute.connect(ctx.destination);
+    setChirp();$('power').textContent='Stop';say('Running at '+ctx.sampleRate/1000+' kHz. Turn volume up to about 70%. The red mark should sit at the wall.');timer=setInterval(live,160);lock(false);
+  }catch(e){const n=e&&e.name;off();say(n=='NotAllowedError'?'The mic was blocked. Open this page in Safari, tap Start, and allow the mic. If the page reloads, tap Start again.':n=='NotFoundError'?'No microphone was found.':'Could not start audio: '+(e.message||n))}
+  $('power').disabled=false}
+function off(){clearInterval(timer);hush();stream?.getTracks().forEach(t=>t.stop());ctx?.close().catch(()=>{});ctx=stream=null;start=null;bg=null;last=null;$('power').textContent='Start sound and mic';$('live').textContent='Not started';lock(false);draw()}
+function live(){if(busy||!src||total<N*4)return;last=echo(b,average(b,latest(N*4),bg),c());$('live').textContent=last&&last.snr>4?'Echo at '+Math.round(last.mm)+' mm':'No clear echo';draw()}
+async function still(){await wait(600);const n=N*24,d=await take(n),A=echo(b,average(b,d.subarray(0,n/2),bg),c()),B=echo(b,average(b,d.subarray(n/2),bg),c()),E=echo(b,average(b,d,bg),c());if(!E||E.snr<4)throw Error('The echo is too weak. Turn the volume up, try the other speaker channel, or use a bigger flat target.');if(Math.abs(moved(b,A,B,c()).coarse)>4)throw Error('The phone moved while measuring. Let go and try again.');last=E;draw();return E}
+async function job(f){if(busy||!ctx)return;lock(true);try{await f()}catch(e){say(e.message)}lock(false)}
+$('power').onclick=()=>ctx?off():on();
+$('a').onclick=()=>job(async()=>{start=null;say('Measuring. Hands off for two seconds.');start=await still();say('Start saved at '+start.mm.toFixed(0)+' mm. Slide the phone, then tap Mark end.')});
+$('b').onclick=()=>job(async()=>{const k=+$('known').value;if(!(k>0))throw Error('Enter the ruler distance first.');say('Measuring. Hands off for two seconds.');const e=await still(),m=moved(b,start,e,c());trials.push({k,s:m.fine,e:m.coarse,q:Math.min(start.snr,e.snr),m:$('mode').value,p:$('side').value,f:+$('temp').value});start=null;save();show();say('Measured '+m.fine.toFixed(1)+' mm. Slide back and tap Mark start for the next trial.')});
+$('bg').onclick=()=>job(async()=>{say('Listening to open space for two seconds.');await wait(600);const d=await take(N*24);bg=average(b,d);start=null;say('Saved. The phone\'s own echo is now removed.')});
+$('mode').onchange=$('side').onchange=()=>{setChirp();save()};$('temp').onchange=$('known').onchange=save;
+$('sweep').onclick=()=>job(async()=>{
+  const sr=ctx.sampleRate,out=[],L=Math.round(sr*.45),n=Math.round(sr*.2),lvl=(x,f)=>{let p=0,q=0;for(let i=0;i<x.length;i++){const w=.5-.5*Math.cos(2*Math.PI*i/x.length);p+=w*x[i]*Math.cos(2*Math.PI*f*i/sr);q+=w*x[i]*Math.sin(2*Math.PI*f*i/sr)}return 20*Math.log10(Math.hypot(p,q)/x.length+1e-9)};
+  try{hush();await wait(400);const quiet=await take(n);
+  for(let f=14000;f<=23000&&f<sr/2;f+=1000){say('Testing '+f/1000+' kHz');const d=new Float32Array(L);for(let i=0;i<L;i++)d[i]=.6*Math.min(1,i/1500,(L-i)/1500)*Math.sin(2*Math.PI*f*i/sr);play(sound(d),false);await wait(180);const x=await take(n);const floor=[-150,-75,0,75,150].reduce((s,o)=>s+lvl(quiet,f+o),0)/5;out.push([f/1000,lvl(x,f)-floor]);await wait(200)}
+  $('bars').innerHTML=out.map(([f,v])=>`<div class="bar"><span>${f} kHz</span><i style="width:${Math.max(1,Math.min(100,v/70*100))}%"></i><span>${v>12?Math.round(v)+' dB':'lost'}</span></div>`).join('');
+  const ok=out.filter(o=>o[1]>12);say(ok.length?'Highest pitch this phone played and heard: '+ok[ok.length-1][0]+' kHz.':'No tones were heard. Turn the volume up.')}
+  finally{if(ctx){const keep=$('msg').textContent;setChirp();say(keep)}}});
+function show(){
+  $('rows').innerHTML=trials.map((t,i)=>`<tr><td>${i+1}, ${t.m=='hi'?'quiet':'audible'}</td><td>${(+t.k).toFixed(1)}</td><td>${(+t.s).toFixed(1)}</td><td>${t.s-t.k>0?'+':''}${(t.s-t.k).toFixed(1)}</td></tr>`).join('');
+  const e=trials.map(t=>Math.abs(t.s-t.k));$('sum').textContent=e.length?'Average error '+(e.reduce((a,x)=>a+x,0)/e.length).toFixed(1)+' mm':'No trials yet';
+  $('note').textContent=e.length?'Worst '+Math.max(...e).toFixed(1)+' mm over '+e.length+' trial'+(e.length>1?'s':'')+(e.length<10?'. Do at least 10 before trusting the average.':'.'):'Do at least 10 before trusting the average.';
+  $('undo').disabled=$('clear').disabled=$('copy').disabled=!e.length}
+$('undo').onclick=()=>{trials.pop();save();show()};
+let sure=0;$('clear').onclick=()=>{if(Date.now()-sure<4000){trials=[];save();show();sure=0;$('clear').textContent='Clear all'}else{sure=Date.now();$('clear').textContent='Tap again to clear';setTimeout(()=>$('clear').textContent='Clear all',4000)}};
+$('copy').onclick=async()=>{const t='trial,ruler_mm,sound_mm,coarse_mm,echo_quality,chirp,speaker,temp_f\n'+trials.map((t,i)=>[i+1,t.k,t.s.toFixed(2),t.e.toFixed(2),t.q.toFixed(1),t.m,t.p,t.f].join()).join('\n');try{await navigator.clipboard.writeText(t);$('copy').textContent='Copied'}catch{$('copy').textContent='Copy failed'}setTimeout(()=>$('copy').textContent='Copy results',2000)};
+function draw(){const v=$('plot'),w=v.clientWidth,h=v.clientHeight,r=devicePixelRatio||1;v.width=w*r;v.height=h*r;const g=v.getContext('2d');g.scale(r,r);const X=m=>8+m/800*(w-16),base=h-34;g.strokeStyle=g.fillStyle='#171611';g.lineWidth=1.5;g.font='700 16px "Barlow Condensed",sans-serif';g.textAlign='center';
+  for(let m=0;m<=800;m+=20){g.beginPath();g.moveTo(X(m),base);g.lineTo(X(m),base+(m%100?6:13));g.stroke();if(m%200==0){g.textAlign=m==0?'left':m==800?'right':'center';g.fillText(m==800?'800 mm':m,X(m)+(m==0?-4:m==800?4:0),h-4)}}
+  g.beginPath();g.moveTo(8,base);g.lineTo(w-8,base);g.stroke();
+  if(!last)return;const u=mmPer(b,c()),a=last.a,i0=Math.floor(100/u),i1=Math.min(a.length,Math.ceil(800/u));let m=1e-12;for(let i=i0;i<i1;i++)m=Math.max(m,a[i]);
+  g.beginPath();g.moveTo(X(100),base);for(let i=i0;i<i1;i++)g.lineTo(X(i*u),base-a[i]/m*(base-14));g.lineTo(X(800),base);g.fill();
+  if(last.snr>4){g.strokeStyle='#c4201a';g.lineWidth=3;g.beginPath();g.moveTo(X(last.mm),4);g.lineTo(X(last.mm),base+14);g.stroke()}}
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&ctx){off();say('Stopped because the page was hidden. Tap Start to go again.')}});
+const ro=new ResizeObserver(draw);ro.observe($('plot'));show();draw();
+}</script></body></html>
