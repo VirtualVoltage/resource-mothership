@@ -25,7 +25,7 @@ header .big{font-size:52px}header button{border-color:#171611;background:transpa
 #msg{min-height:48px;font-weight:600}
 </style>
 <header>
-<h1>Echo ruler test <span id="ver" style="font-size:22px;white-space:nowrap">v3.1</span></h1>
+<h1>Echo ruler test <span id="ver" style="font-size:22px;white-space:nowrap">v3.2</span></h1>
 <p>Can a phone's speaker and mic measure a 200 mm slide?</p>
 <canvas id="plot" role="img" aria-label="Echo strength by distance from the phone"></canvas>
 <div class="big" id="live">Not started</div>
@@ -33,6 +33,14 @@ header .big{font-size:52px}header button{border-color:#171611;background:transpa
 <p id="msg" role="status">Open this page in Safari. It cannot use the mic inside the Claude app.</p>
 <button class="go" id="power">Start sound and mic</button>
 </header>
+<section>
+<h2>Test my phone</h2>
+<p>One button does the whole test and records it. It takes under a minute. Set the volume to about 70% first, and stay quiet, since it records the mic.</p>
+<button id="sess" class="go" style="min-height:64px;font-size:20px">Test my phone</button>
+<p id="step" role="status" style="font-weight:600;font-size:20px;min-height:60px">Put the phone flat on a table with the charging port facing open space, then tap the button.</p>
+<div class="row"><button id="save" class="go" disabled>Download recording</button><button id="share" disabled>Share recording</button></div>
+<p>The recording stays on this phone until you send it to someone.</p>
+</section>
 <section>
 <h2>Learn this phone</h2>
 <p>The page has to know where this phone's speakers and mic are, and how its own case echoes. Lay the phone flat with the charging port facing open space, nothing within 1.5 m in front of it. Tap, then keep your hands off for three seconds.</p>
@@ -50,7 +58,7 @@ header .big{font-size:52px}header button{border-color:#171611;background:transpa
 <div class="row">
 <label>Ruler distance (mm)<input id="known" type="number" inputmode="decimal" value="200" min="10" max="600"></label>
 <label>Air temperature (°F)<input id="temp" type="number" inputmode="decimal" value="68" min="0" max="120"></label>
-<label>Chirp<select id="mode"><option value="lo">Audible, 6 to 20 kHz</option><option value="hi">Quiet, 17 to 22 kHz</option></select></label>
+<label>Chirp<select id="mode"><option value="hi">Quiet, 17 to 22 kHz</option><option value="lo">Audible, 6 to 20 kHz</option></select></label>
 <label>Speaker<select id="side"><option value="both">Both</option><option value="l">Left channel</option><option value="r">Right channel</option></select></label>
 </div>
 </section>
@@ -64,11 +72,6 @@ header .big{font-size:52px}header button{border-color:#171611;background:transpa
 </section>
 <style>.bar{display:grid;grid-template-columns:62px minmax(0,1fr) 62px;gap:8px;align-items:center;margin:5px 0;font-size:15px}.bar i{display:block;height:18px;background:var(--tape)}.bar span:last-child{text-align:right}</style>
 <section>
-<h2>Send Claude a real recording</h2>
-<p>Records 10 seconds of mic sound while you slowly slide the phone from 400 mm to 100 mm from the wall. Learn your phone first. The file stays on your phone until you share it, and it will pick up any talking.</p>
-<div class="row"><button id="rec" disabled>Record 10 seconds</button><button id="save" disabled>Save recording</button></div>
-</section>
-<section style="padding-top:0">
 <h2>How high can this phone go?</h2>
 <p>Plays a short tone at each pitch and checks how far the mic hears it above the room noise. Pets may hear it, so keep them and your ears away from the speaker.</p>
 <button id="sweep" disabled>Run pitch test</button>
@@ -124,13 +127,13 @@ const t=(e.mm/u+Math.round(s))/UP;let x=0,y=0;for(let k=0;k<=b.K;k++){const w=2*
 function moved(b,A,B,c){const f=(b.k0+b.K/2)*b.sr/b.N;let d=A.phase-B.phase;d-=2*Math.PI*Math.round(d/2/Math.PI);const coarse=A.mm-B.mm;return{coarse,fine:coarse-d/(2*Math.PI*f)*c/2*1000}}
 </script>
 <script>{
-const $=i=>document.getElementById(i),VER=$('ver').textContent,N=1024,STACK=12,store='echo-ruler-3';
-let ctx,src,stream,ring,total=0,b,bg=null,start=null,busy=false,timer,trials=[],last=null,trk=new Tracker(),hist=[],L=[],phone=null,raw=null,used=0,wav=null;
+const $=i=>document.getElementById(i),VER=$('ver').textContent,N=1024,STACK=12,store='echo-ruler-4';
+let ctx,src,stream,ring,total=0,b,bg=null,start=null,busy=false,timer,trials=[],last=null,trk=new Tracker(),hist=[],L=[],phone=null,raw=null,used=0,wav=null,rolling=false,track=[];
 const ids=['known','temp','mode','side'];
 try{const s=JSON.parse(localStorage.getItem(store)||'{}');trials=Array.isArray(s.t)?s.t:[];ids.forEach(i=>{if(s[i]!=null)$(i).value=s[i]})}catch{}
 const save=()=>{try{localStorage.setItem(store,JSON.stringify({t:trials,...Object.fromEntries(ids.map(i=>[i,$(i).value]))}))}catch{}};
 const say=t=>$('msg').textContent=t,wait=ms=>new Promise(r=>setTimeout(r,ms)),c=()=>speed(+$('temp').value||68);
-const lock=v=>{busy=v;['bg','sweep','mode','side'].forEach(i=>$(i).disabled=v||(!ctx&&!['mode','side'].includes(i)));$('a').disabled=$('rec').disabled=v||!ctx||!bg;$('b').disabled=v||!start};
+const lock=v=>{busy=v;['bg','sweep','mode','side'].forEach(i=>$(i).disabled=v||(!ctx&&!['mode','side'].includes(i)));$('sess').disabled=v;$('a').disabled=v||!ctx||!bg;$('b').disabled=v||!start};
 function push(x){for(let i=0;i<x.length;i++)ring[(total+i)%ring.length]=x[i];total+=x.length}
 function latest(n){const o=new Float32Array(n);for(let i=0;i<n;i++)o[i]=ring[(total-n+i+ring.length*4)%ring.length];return o}
 async function take(n){const goal=total+n,t=Date.now();while(total<goal){if(!ctx||Date.now()-t>6000)throw Error('The mic stopped sending sound. Tap Stop, then start again.');await wait(30)}return latest(n)}
@@ -153,11 +156,11 @@ async function on(){
     setChirp();$('power').textContent='Stop';say('Running. Set the volume to about 70%, then tap Learn my phone below.');timer=setInterval(live,70);lock(false);
   }catch(e){const n=e&&e.name;off();say(n=='NotAllowedError'?'The mic was blocked. Open this page in Safari, tap Start, and allow the mic. If the page reloads, tap Start again.':n=='NotFoundError'?'No microphone was found.':'Could not start audio: '+(e.message||n))}
   $('power').disabled=false}
-function off(){clearInterval(timer);hush();stream?.getTracks().forEach(t=>t.stop());ctx?.close().catch(()=>{});ctx=stream=null;start=null;bg=null;last=null;L=[];hist=[];$('power').textContent='Start sound and mic';$('live').textContent='Not started';$('lock').textContent='';lock(false);draw()}
-function live(){if(busy||!src||!bg)return;if(total-used>N*STACK)used=total-N*STACK;const fresh=Math.floor((total-used)/N);if(fresh<2)return;
+function off(){clearInterval(timer);if(go)go();hush();stream?.getTracks().forEach(t=>t.stop());ctx?.close().catch(()=>{});ctx=stream=null;start=null;bg=null;last=null;L=[];hist=[];$('power').textContent='Start sound and mic';$('live').textContent='Not started';$('lock').textContent='';lock(false);draw()}
+function live(){if((busy&&!rolling)||!src||!bg)return;if(total-used>N*STACK)used=total-N*STACK;const fresh=Math.floor((total-used)/N);if(fresh<2)return;
   const x=latest(total-used).subarray(0,fresh*N);used+=fresh*N;for(const G of cut(b,x))L.push(leftover(b,G,bg));L=L.slice(-STACK);if(L.length<STACK)return;
   const ps=profiles(b,L,bg,c()),e=trk.step(b,ps,fresh*N/ctx.sampleRate);hist.push(e?1:0);if(hist.length>60)hist.shift();
-  last={mm:trk.mm,p:ps[trk.ch]||ps[0]};$('live').textContent=trk.mm!=null?Math.round(trk.mm)+' mm':trk.close?'Too close':'Searching';
+  last={mm:trk.mm,p:ps[trk.ch]||ps[0]};if(rolling)track.push([total,trk.mm==null?null:+trk.mm.toFixed(1),trk.ch]);$('live').textContent=trk.mm!=null?Math.round(trk.mm)+' mm':trk.close?'Too close':'Searching';
   $('lock').textContent='Signal '+Math.round(hist.reduce((x,y)=>x+y,0)/hist.length*100)+'%';draw()}
 async function still(ch){if(trk.mm==null)throw Error(trk.close?'Too close to the wall. Back up a little.':'No steady echo yet. Wait until a distance shows, then tap again.');
   const g=trk.mm,k=ch==null?trk.ch:ch;await wait(600);const F=cut(b,await take(N*64)).map(G=>leftover(b,G,bg)),A=rest(b,F.slice(0,32),bg,c(),k,g),B=rest(b,F.slice(32),bg,c(),k,g),E=rest(b,F,bg,c(),k,g);reset();
@@ -166,15 +169,31 @@ async function job(f){if(busy||!ctx)return;lock(true);try{await f()}catch(e){say
 $('power').onclick=()=>ctx?off():on();
 $('a').onclick=()=>job(async()=>{start=null;say('Measuring. Hands off for two seconds.');start=await still();say('Start saved at '+start.mm.toFixed(0)+' mm. Slide the phone, then tap Mark end.')});
 $('b').onclick=()=>job(async()=>{const k=+$('known').value;if(!(k>0))throw Error('Enter the ruler distance first.');say('Measuring. Hands off for two seconds.');const e=await still(start.ch),m=moved(b,start,e,c());if(Math.abs(m.fine-m.coarse)>3)throw Error('That reading was not clean enough to trust, so it was not saved. Tap Mark start and redo it.');trials.push({k,s:m.fine,e:m.coarse,q:Math.min(start.snr,e.snr),ver:VER,m:$('mode').value,p:$('side').value,f:+$('temp').value});start=null;save();show();say('Measured '+m.fine.toFixed(1)+' mm. Slide back and tap Mark start for the next trial.')});
-$('bg').onclick=()=>job(async()=>{bg=null;start=null;say('Learning. Hands off for three seconds.');await wait(900);raw=await take(N*96);const P=learn(b,raw,c());bg=P;reset();
+async function learnNow(){bg=null;start=null;say('Learning. Hands off for three seconds.');await wait(900);raw=await take(N*96);const P=learn(b,raw,c());bg=P;reset();
   const spread=mid(cut(b,raw).map(G=>leftover(b,G,P).e)),e=P.T.re.reduce((a,x,i)=>a+x*x+P.T.im[i]**2,0),clean=10*Math.log10(e/(spread||1e-12));
   $('geo').textContent=(P.direct.length>1?(P.gap<25?'Both channels come out of one speaker right now.':'Two speakers heard. One is about '+Math.round(P.gap)+' mm farther from the mic.'):'One speaker heard.')+' Sound quality '+Math.round(clean)+' dB.'+(clean<8?' That is low, so turn the volume up and learn again.':'');
-  say('Learned. Now point the charging port at a wall 400 mm away.')});
-function toWav(parts,sr){const n=parts.reduce((a,p)=>a+p.length,0),v=new DataView(new ArrayBuffer(44+n*2)),t=(o,s)=>[...s].forEach((ch,i)=>v.setUint8(o+i,ch.charCodeAt(0)));let m=1e-9;for(const p of parts)for(const x of p)m=Math.max(m,Math.abs(x));
-  t(0,'RIFF');v.setUint32(4,36+n*2,true);t(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);t(36,'data');v.setUint32(40,n*2,true);let o=44;for(const p of parts)for(const x of p){v.setInt16(o,x/m*32000,true);o+=2}return v.buffer}
-$('rec').onclick=()=>job(async()=>{say('Recording. Slowly slide from 400 mm to 100 mm from the wall.');const sr=ctx.sampleRate,goal=total+sr*10;let t=Date.now();while(total<goal){if(!ctx||Date.now()-t>15000)throw Error('The mic stopped. Tap Stop, then start again.');await wait(50)}
-  const x=latest(sr*10);wav=new File([toWav([raw,x],sr)],`echo_${VER}_${$('mode').value}_${$('side').value}_${sr}_learn${raw.length}.wav`,{type:'audio/wav'});$('save').disabled=false;reset();say('Recorded. Tap Save recording, then attach the file in your Claude chat.')});
-$('save').onclick=async()=>{if(!wav)return;try{if(navigator.canShare&&navigator.canShare({files:[wav]})){await navigator.share({files:[wav]});return}}catch(e){if(e.name=='AbortError')return}const u=URL.createObjectURL(wav),a=document.createElement('a');a.href=u;a.download=wav.name;a.click();setTimeout(()=>URL.revokeObjectURL(u),60000)};
+  say('Learned. Now point the charging port at a wall 400 mm away.')}
+$('bg').onclick=()=>job(learnNow);
+function toWav(parts,sr,info){const n=parts.reduce((a,p)=>a+p.length,0),v=new DataView(new ArrayBuffer(52+n*2+info.length)),t=(o,s)=>[...s].forEach((ch,i)=>v.setUint8(o+i,ch.charCodeAt(0)));let m=1e-9;for(const p of parts)for(const x of p)m=Math.max(m,Math.abs(x));
+  t(0,'RIFF');v.setUint32(4,44+n*2+info.length,true);t(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);t(36,'data');v.setUint32(40,n*2,true);let o=44;for(const p of parts)for(const x of p){v.setInt16(o,x/m*32000,true);o+=2}t(o,'note');v.setUint32(o+4,info.length,true);t(o+8,info);return v.buffer}
+const step=t=>$('step').textContent=t;let go=null;
+const tapped=label=>new Promise(res=>{const x=$('sess');x.textContent=label;x.disabled=false;go=()=>{go=null;x.disabled=true;res()}});
+async function count(n,f){for(let i=n;i>0;i--){step(f(i));await wait(1000);if(!ctx)throw Error('The sound stopped.')}}
+$('sess').onclick=async()=>{
+  if(go)return go();if(busy)return;
+  if(!ctx){await on();if(!ctx)return step($('msg').textContent)}
+  await job(async()=>{const x=$('sess');try{
+    $('save').disabled=$('share').disabled=true;wav=null;x.textContent='Testing';
+    await count(3,i=>'Step 1 of 3. Hands off the phone. Starting in '+i+'.');step('Step 1 of 3. Learning your phone. Keep hands off.');await learnNow();
+    step('Step 2 of 3. Move the phone about 400 mm (16 inches) from a wall, port facing the wall. Then tap the button.');await tapped('Ready, start recording');
+    x.textContent='Recording';reset();track=[];rolling=true;const sr=ctx.sampleRate,from=total,goal=total+sr*10,t=Date.now();
+    while(total<goal){if(!ctx||Date.now()-t>15000)throw Error('The mic stopped.');const left=Math.ceil((goal-total)/sr);step(left>8?'Step 3 of 3. Hold still.':left>1?'Step 3 of 3. Slide slowly toward the wall. Stop at about 100 mm (4 inches). '+left+' seconds left.':'Hold still.');await wait(80)}
+    rolling=false;const rec=latest(sr*10),info=JSON.stringify({ver:VER,mode:$('mode').value,side:$('side').value,sr,learn:raw.length,temp:+$('temp').value,geo:$('geo').textContent,ua:navigator.userAgent,track:track.map(q=>[+((q[0]-from)/sr).toFixed(2),q[1],q[2]])}).replace(/[^\x20-\x7e]/g,'?');
+    wav=new File([toWav([raw,rec],sr,info)],`echo_${VER}_${$('mode').value}_${$('side').value}_${sr}_learn${raw.length}.wav`,{type:'audio/wav'});
+    $('save').disabled=false;$('share').disabled=!(navigator.canShare&&navigator.canShare({files:[wav]}));reset();step('Done. Tap Download recording, then attach that file in your Claude chat.');
+  }catch(e){step(e.message+' Tap the button to try again.')}finally{rolling=false;go=null;x.textContent='Test my phone'}})};
+$('save').onclick=()=>{if(!wav)return;const u=URL.createObjectURL(wav),a=document.createElement('a');a.href=u;a.download=wav.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);step('Saved. In Safari, tap the download arrow, or look in Files under Downloads.')};
+$('share').onclick=async()=>{try{await navigator.share({files:[wav]})}catch{}};
 $('mode').onchange=$('side').onchange=()=>{setChirp();save();if(ctx)say('Changed. Tap Learn my phone again.')};$('temp').onchange=$('known').onchange=save;
 $('sweep').onclick=()=>job(async()=>{
   const sr=ctx.sampleRate,out=[],L=Math.round(sr*.45),n=Math.round(sr*.2),lvl=(x,f)=>{let p=0,q=0;for(let i=0;i<x.length;i++){const w=.5-.5*Math.cos(2*Math.PI*i/x.length);p+=w*x[i]*Math.cos(2*Math.PI*f*i/sr);q+=w*x[i]*Math.sin(2*Math.PI*f*i/sr)}return 20*Math.log10(Math.hypot(p,q)/x.length+1e-9)};
