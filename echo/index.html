@@ -25,7 +25,7 @@ header .big{font-size:52px}header button{border-color:#171611;background:transpa
 #msg{min-height:48px;font-weight:600}
 </style>
 <header>
-<h1>Echo ruler test</h1>
+<h1>Echo ruler test <span id="ver" style="font-size:22px;white-space:nowrap">v3.1</span></h1>
 <p>Can a phone's speaker and mic measure a 200 mm slide?</p>
 <canvas id="plot" role="img" aria-label="Echo strength by distance from the phone"></canvas>
 <div class="big" id="live">Not started</div>
@@ -124,7 +124,7 @@ const t=(e.mm/u+Math.round(s))/UP;let x=0,y=0;for(let k=0;k<=b.K;k++){const w=2*
 function moved(b,A,B,c){const f=(b.k0+b.K/2)*b.sr/b.N;let d=A.phase-B.phase;d-=2*Math.PI*Math.round(d/2/Math.PI);const coarse=A.mm-B.mm;return{coarse,fine:coarse-d/(2*Math.PI*f)*c/2*1000}}
 </script>
 <script>{
-const $=i=>document.getElementById(i),N=1024,STACK=12,store='echo-ruler-3';
+const $=i=>document.getElementById(i),VER=$('ver').textContent,N=1024,STACK=12,store='echo-ruler-3';
 let ctx,src,stream,ring,total=0,b,bg=null,start=null,busy=false,timer,trials=[],last=null,trk=new Tracker(),hist=[],L=[],phone=null,raw=null,used=0,wav=null;
 const ids=['known','temp','mode','side'];
 try{const s=JSON.parse(localStorage.getItem(store)||'{}');trials=Array.isArray(s.t)?s.t:[];ids.forEach(i=>{if(s[i]!=null)$(i).value=s[i]})}catch{}
@@ -165,7 +165,7 @@ async function still(ch){if(trk.mm==null)throw Error(trk.close?'Too close to the
 async function job(f){if(busy||!ctx)return;lock(true);try{await f()}catch(e){say(e.message)}lock(false)}
 $('power').onclick=()=>ctx?off():on();
 $('a').onclick=()=>job(async()=>{start=null;say('Measuring. Hands off for two seconds.');start=await still();say('Start saved at '+start.mm.toFixed(0)+' mm. Slide the phone, then tap Mark end.')});
-$('b').onclick=()=>job(async()=>{const k=+$('known').value;if(!(k>0))throw Error('Enter the ruler distance first.');say('Measuring. Hands off for two seconds.');const e=await still(start.ch),m=moved(b,start,e,c());if(Math.abs(m.fine-m.coarse)>3)throw Error('That reading was not clean enough to trust, so it was not saved. Tap Mark start and redo it.');trials.push({k,s:m.fine,e:m.coarse,q:Math.min(start.snr,e.snr),m:$('mode').value,p:$('side').value,f:+$('temp').value});start=null;save();show();say('Measured '+m.fine.toFixed(1)+' mm. Slide back and tap Mark start for the next trial.')});
+$('b').onclick=()=>job(async()=>{const k=+$('known').value;if(!(k>0))throw Error('Enter the ruler distance first.');say('Measuring. Hands off for two seconds.');const e=await still(start.ch),m=moved(b,start,e,c());if(Math.abs(m.fine-m.coarse)>3)throw Error('That reading was not clean enough to trust, so it was not saved. Tap Mark start and redo it.');trials.push({k,s:m.fine,e:m.coarse,q:Math.min(start.snr,e.snr),ver:VER,m:$('mode').value,p:$('side').value,f:+$('temp').value});start=null;save();show();say('Measured '+m.fine.toFixed(1)+' mm. Slide back and tap Mark start for the next trial.')});
 $('bg').onclick=()=>job(async()=>{bg=null;start=null;say('Learning. Hands off for three seconds.');await wait(900);raw=await take(N*96);const P=learn(b,raw,c());bg=P;reset();
   const spread=mid(cut(b,raw).map(G=>leftover(b,G,P).e)),e=P.T.re.reduce((a,x,i)=>a+x*x+P.T.im[i]**2,0),clean=10*Math.log10(e/(spread||1e-12));
   $('geo').textContent=(P.direct.length>1?(P.gap<25?'Both channels come out of one speaker right now.':'Two speakers heard. One is about '+Math.round(P.gap)+' mm farther from the mic.'):'One speaker heard.')+' Sound quality '+Math.round(clean)+' dB.'+(clean<8?' That is low, so turn the volume up and learn again.':'');
@@ -173,7 +173,7 @@ $('bg').onclick=()=>job(async()=>{bg=null;start=null;say('Learning. Hands off fo
 function toWav(parts,sr){const n=parts.reduce((a,p)=>a+p.length,0),v=new DataView(new ArrayBuffer(44+n*2)),t=(o,s)=>[...s].forEach((ch,i)=>v.setUint8(o+i,ch.charCodeAt(0)));let m=1e-9;for(const p of parts)for(const x of p)m=Math.max(m,Math.abs(x));
   t(0,'RIFF');v.setUint32(4,36+n*2,true);t(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);t(36,'data');v.setUint32(40,n*2,true);let o=44;for(const p of parts)for(const x of p){v.setInt16(o,x/m*32000,true);o+=2}return v.buffer}
 $('rec').onclick=()=>job(async()=>{say('Recording. Slowly slide from 400 mm to 100 mm from the wall.');const sr=ctx.sampleRate,goal=total+sr*10;let t=Date.now();while(total<goal){if(!ctx||Date.now()-t>15000)throw Error('The mic stopped. Tap Stop, then start again.');await wait(50)}
-  const x=latest(sr*10);wav=new File([toWav([raw,x],sr)],`echo_${$('mode').value}_${$('side').value}_${sr}_learn${raw.length}.wav`,{type:'audio/wav'});$('save').disabled=false;reset();say('Recorded. Tap Save recording, then attach the file in your Claude chat.')});
+  const x=latest(sr*10);wav=new File([toWav([raw,x],sr)],`echo_${VER}_${$('mode').value}_${$('side').value}_${sr}_learn${raw.length}.wav`,{type:'audio/wav'});$('save').disabled=false;reset();say('Recorded. Tap Save recording, then attach the file in your Claude chat.')});
 $('save').onclick=async()=>{if(!wav)return;try{if(navigator.canShare&&navigator.canShare({files:[wav]})){await navigator.share({files:[wav]});return}}catch(e){if(e.name=='AbortError')return}const u=URL.createObjectURL(wav),a=document.createElement('a');a.href=u;a.download=wav.name;a.click();setTimeout(()=>URL.revokeObjectURL(u),60000)};
 $('mode').onchange=$('side').onchange=()=>{setChirp();save();if(ctx)say('Changed. Tap Learn my phone again.')};$('temp').onchange=$('known').onchange=save;
 $('sweep').onclick=()=>job(async()=>{
@@ -190,7 +190,7 @@ function show(){
   $('undo').disabled=$('clear').disabled=$('copy').disabled=!e.length}
 $('undo').onclick=()=>{trials.pop();save();show()};
 let sure=0;$('clear').onclick=()=>{if(Date.now()-sure<4000){trials=[];save();show();sure=0;$('clear').textContent='Clear all'}else{sure=Date.now();$('clear').textContent='Tap again to clear';setTimeout(()=>$('clear').textContent='Clear all',4000)}};
-$('copy').onclick=async()=>{const t='trial,ruler_mm,sound_mm,coarse_mm,echo_quality,chirp,speaker,temp_f\n'+trials.map((t,i)=>[i+1,t.k,t.s.toFixed(2),t.e.toFixed(2),t.q.toFixed(1),t.m,t.p,t.f].join()).join('\n');try{await navigator.clipboard.writeText(t);$('copy').textContent='Copied'}catch{$('copy').textContent='Copy failed'}setTimeout(()=>$('copy').textContent='Copy results',2000)};
+$('copy').onclick=async()=>{const t='version,trial,ruler_mm,sound_mm,coarse_mm,echo_quality,chirp,speaker,temp_f\n'+trials.map((t,i)=>[t.ver||'v3',i+1,t.k,t.s.toFixed(2),t.e.toFixed(2),t.q.toFixed(1),t.m,t.p,t.f].join()).join('\n');try{await navigator.clipboard.writeText(t);$('copy').textContent='Copied'}catch{$('copy').textContent='Copy failed'}setTimeout(()=>$('copy').textContent='Copy results',2000)};
 function draw(){const v=$('plot'),w=v.clientWidth,h=v.clientHeight,r=devicePixelRatio||1;v.width=w*r;v.height=h*r;const g=v.getContext('2d');g.scale(r,r);const X=m=>8+m/800*(w-16),base=h-34;g.strokeStyle=g.fillStyle='#171611';g.lineWidth=1.5;g.font='700 16px "Barlow Condensed",sans-serif';g.textAlign='center';
   for(let m=0;m<=800;m+=20){g.beginPath();g.moveTo(X(m),base);g.lineTo(X(m),base+(m%100?6:13));g.stroke();if(m%200==0){g.textAlign=m==0?'left':m==800?'right':'center';g.fillText(m==800?'800 mm':m,X(m)+(m==0?-4:m==800?4:0),h-4)}}
   g.beginPath();g.moveTo(8,base);g.lineTo(w-8,base);g.stroke();
