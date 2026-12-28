@@ -34,6 +34,12 @@ header .big{font-size:52px}header button{border-color:#171611;background:transpa
 <button class="go" id="power">Start sound and mic</button>
 </header>
 <section>
+<h2>Learn this phone</h2>
+<p>The page has to know where this phone's speakers and mic are, and how its own case echoes. Lay the phone flat with the charging port facing open space, nothing within 1.5 m in front of it. Tap, then keep your hands off for three seconds.</p>
+<button id="bg" class="go" disabled>Learn my phone</button>
+<p id="geo">Not learned yet. Do this again if you change the volume, chirp or speaker.</p>
+</section>
+<section style="padding-top:0">
 <h2>Run a trial</h2>
 <p>Lay the phone flat on a table beside a ruler, with the charging port facing a wall or a big hardcover book. Start about 400 mm away. Take the case off if it covers the speaker holes.</p>
 <div class="row">
@@ -44,11 +50,9 @@ header .big{font-size:52px}header button{border-color:#171611;background:transpa
 <div class="row">
 <label>Ruler distance (mm)<input id="known" type="number" inputmode="decimal" value="200" min="10" max="600"></label>
 <label>Air temperature (°F)<input id="temp" type="number" inputmode="decimal" value="68" min="0" max="120"></label>
-<label>Chirp<select id="mode"><option value="hi">Quiet, 17 to 22 kHz</option><option value="lo">Audible, 6 to 20 kHz</option></select></label>
+<label>Chirp<select id="mode"><option value="lo">Audible, 6 to 20 kHz</option><option value="hi">Quiet, 17 to 22 kHz</option></select></label>
 <label>Speaker<select id="side"><option value="both">Both</option><option value="l">Left channel</option><option value="r">Right channel</option></select></label>
 </div>
-<div class="row"><button id="bg" disabled>Cancel phone's own echo</button></div>
-<p>Optional: aim the port at open space with nothing within 1.5 m, then tap this. It removes echoes from the phone itself.</p>
 </section>
 <style>#res{background:var(--soft)}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:8px 4px;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}#sum{font-size:34px}</style>
 <section id="res">
@@ -60,99 +64,125 @@ header .big{font-size:52px}header button{border-color:#171611;background:transpa
 </section>
 <style>.bar{display:grid;grid-template-columns:62px minmax(0,1fr) 62px;gap:8px;align-items:center;margin:5px 0;font-size:15px}.bar i{display:block;height:18px;background:var(--tape)}.bar span:last-child{text-align:right}</style>
 <section>
+<h2>Send Claude a real recording</h2>
+<p>Records 10 seconds of mic sound while you slowly slide the phone from 400 mm to 100 mm from the wall. Learn your phone first. The file stays on your phone until you share it, and it will pick up any talking.</p>
+<div class="row"><button id="rec" disabled>Record 10 seconds</button><button id="save" disabled>Save recording</button></div>
+</section>
+<section style="padding-top:0">
 <h2>How high can this phone go?</h2>
 <p>Plays a short tone at each pitch and checks how far the mic hears it above the room noise. Pets may hear it, so keep them and your ears away from the speaker.</p>
 <button id="sweep" disabled>Run pitch test</button>
 <div id="bars" style="margin-top:14px"></div>
 </section>
 <script id="dsp">
-const UP=4;
+// N samples per chirp. Left speaker plays the chirp, right speaker plays it half a period later, so one listen hears both apart.
+const UP=2;
 function fft(re,im,inv){const n=re.length;for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t}}
 for(let L=2;L<=n;L<<=1){const a=(inv?2:-2)*Math.PI/L,h=L>>1;for(let k=0;k<h;k++){const c=Math.cos(a*k),s=Math.sin(a*k);for(let i=k;i<n;i+=L){const j=i+h,x=re[j]*c-im[j]*s,y=re[j]*s+im[j]*c;re[j]=re[i]-x;im[j]=im[i]-y;re[i]+=x;im[i]+=y}}}}
 function band(N,sr,f0,f1){const k0=Math.ceil(f0*N/sr),k1=Math.floor(Math.min(f1,sr*.47)*N/sr),K=k1-k0;return{N,sr,k0,K,ph:k=>-Math.PI*k*k/K}}
 function chirp(b){const re=new Float64Array(b.N),im=new Float64Array(b.N);for(let k=0;k<=b.K;k++){const c=Math.cos(b.ph(k)),s=Math.sin(b.ph(k)),i=b.k0+k;re[i]=c;im[i]=s;re[b.N-i]=c;im[b.N-i]=-s}
 fft(re,im,true);let m=0;for(const v of re)m=Math.max(m,Math.abs(v));return Float32Array.from(re,v=>v/m*.9)}
-function toTime(b,G){const M=b.N*UP,re=new Float64Array(M),im=new Float64Array(M);for(let k=0;k<=b.K;k++){re[b.k0+k]=G.re[k];im[b.k0+k]=G.im[k]}fft(re,im,true);const a=new Float64Array(M);for(let i=0;i<M;i++)a[i]=Math.hypot(re[i],im[i]);return a}
-function at(b,G,t){let x=0,y=0;const w=2*Math.PI*t/(b.N*UP);for(let k=0;k<=b.K;k++){const c=Math.cos(w*(b.k0+k)),s=Math.sin(w*(b.k0+k));x+=G.re[k]*c-G.im[k]*s;y+=G.re[k]*s+G.im[k]*c}return[x,y]}
-function vertex(a,i){const n=a.length,l=a[(i-1+n)%n],m=a[i],r=a[(i+1)%n],d=l-2*m+r;return i+(d?(l-r)/2/d:0)}
-// One period in, impulse response out, shifted and scaled so the direct speaker-to-mic sound sits at time 0 with value 1.
-function respond(b,frame){const re=Float64Array.from(frame),im=new Float64Array(b.N);fft(re,im,false);const G={re:new Float64Array(b.K+1),im:new Float64Array(b.K+1)};
-for(let k=0;k<=b.K;k++){const w=.5-.5*Math.cos(2*Math.PI*k/b.K),c=Math.cos(b.ph(k)),s=Math.sin(b.ph(k)),i=b.k0+k;G.re[k]=w*(re[i]*c+im[i]*s);G.im[k]=w*(im[i]*c-re[i]*s)}
-const a=toTime(b,G);let p=0;for(let i=1;i<a.length;i++)if(a[i]>a[p])p=i;const t=vertex(a,p),[x,y]=at(b,G,t),q=x*x+y*y||1;
-for(let k=0;k<=b.K;k++){const w=2*Math.PI*t*(b.k0+k)/(b.N*UP),c=Math.cos(w),s=Math.sin(w),u=G.re[k]*c-G.im[k]*s,v=G.re[k]*s+G.im[k]*c;G.re[k]=(u*x+v*y)/q;G.im[k]=(v*x-u*y)/q}return G}
-function frames(b,data,bg){const o=[];for(let f=0;(f+1)*b.N<=data.length;f++){const G=respond(b,data.subarray(f*b.N,(f+1)*b.N));if(bg)for(let k=0;k<=b.K;k++){G.re[k]-=bg.re[k];G.im[k]-=bg.im[k]}o.push(G)}return o}
-function mean(b,L){const S={re:new Float64Array(b.K+1),im:new Float64Array(b.K+1)};for(const G of L)for(let k=0;k<=b.K;k++){S.re[k]+=G.re[k]/L.length;S.im[k]+=G.im[k]/L.length}return S}
+const zero=b=>({re:new Float64Array(b.K+1),im:new Float64Array(b.K+1)});
 const mid=a=>Array.from(a).sort((x,y)=>x-y)[a.length>>1];
-// For a phone at rest: average with phase, after dropping frames broken by audio glitches.
-function average(b,data,bg){let L=frames(b,data,bg);for(let n=0;n<2;n++){const M={re:new Float64Array(b.K+1),im:new Float64Array(b.K+1)};for(let k=0;k<=b.K;k++){M.re[k]=mid(L.map(G=>G.re[k]));M.im[k]=mid(L.map(G=>G.im[k]))}
-const d=L.map(G=>{let e=0;for(let k=0;k<=b.K;k++)e+=(G.re[k]-M.re[k])**2+(G.im[k]-M.im[k])**2;return e}),m=mid(d);L=L.filter((_,i)=>d[i]<=m*4+1e-12)}return mean(b,L)}
-// For a moving phone: median of the strengths only, since phase cancels out when the phone moves.
-function strengths(b,data,bg){const L=frames(b,data,bg).map(G=>toTime(b,G)),o=new Float64Array(L[0].length);for(let i=0;i<o.length;i++)o[i]=mid(L.map(a=>a[i]));return o}
 const speed=f=>331.3*Math.sqrt(1+(f-32)/1.8/273.15);
+function spectrum(b,x){const re=Float64Array.from(x),im=new Float64Array(b.N),G=zero(b);fft(re,im,false);for(let k=0;k<=b.K;k++){const w=.5-.5*Math.cos(2*Math.PI*k/b.K),c=Math.cos(b.ph(k)),s=Math.sin(b.ph(k)),i=b.k0+k;G.re[k]=w*(re[i]*c+im[i]*s);G.im[k]=w*(im[i]*c-re[i]*s)}return G}
+function toTime(b,G){const M=b.N*UP,re=new Float64Array(M),im=new Float64Array(M);re.set(G.re,b.k0);im.set(G.im,b.k0);fft(re,im,true);for(let i=0;i<M;i++)re[i]=Math.sqrt(re[i]*re[i]+im[i]*im[i]);return re}
+function vertex(a,i){const n=a.length,l=a[(i-1+n)%n],m=a[i],r=a[(i+1)%n],d=l-2*m+r;return i+(d?(l-r)/2/d:0)}
+function biggest(a){let p=0;for(let i=1;i<a.length;i++)if(a[i]>a[p])p=i;return p}
+// Line a chirp up with the phone's fingerprint T, matching time, volume and phase.
+function align(b,G,T){const X=zero(b);let e=0;for(let k=0;k<=b.K;k++){X.re[k]=G.re[k]*T.re[k]+G.im[k]*T.im[k];X.im[k]=G.im[k]*T.re[k]-G.re[k]*T.im[k];e+=T.re[k]**2+T.im[k]**2}
+const a=toTime(b,X),t=vertex(a,biggest(a))/UP;let x=0,y=0;const O=zero(b);for(let k=0;k<=b.K;k++){const w=2*Math.PI*t*(b.k0+k)/b.N,c=Math.cos(w),s=Math.sin(w);O.re[k]=G.re[k]*c-G.im[k]*s;O.im[k]=G.re[k]*s+G.im[k]*c;x+=O.re[k]*T.re[k]+O.im[k]*T.im[k];y+=O.im[k]*T.re[k]-O.re[k]*T.im[k]}
+x/=e;y/=e;const q=x*x+y*y||1;for(let k=0;k<=b.K;k++){const u=O.re[k],v=O.im[k];O.re[k]=(u*x+v*y)/q;O.im[k]=(v*x-u*y)/q}return O}
+function cut(b,data){const o=[];for(let f=0;(f+1)*b.N<=data.length;f++)o.push(spectrum(b,data.subarray(f*b.N,(f+1)*b.N)));return o}
+// Learn the phone: how each speaker reaches the mic, plus every echo inside the case and off the table.
+function learn(b,data,c){const L=cut(b,data);let T=L[L.length>>1];for(let n=0;n<3;n++){const A=L.map(G=>align(b,G,T)),M=zero(b);for(let k=0;k<=b.K;k++){M.re[k]=mid(A.map(G=>G.re[k]));M.im[k]=mid(A.map(G=>G.im[k]))}T=M}
+const a=toTime(b,T),n=a.length,p=biggest(a);let q=-1;for(let i=-60*UP;i<=60*UP;i++){const j=(p+n/2+i+n)%n;if(q<0||a[j]>a[q])q=j}
+const tA=vertex(a,p)/UP,tB=vertex(a,q)/UP;let gap=tB-tA-b.N/2;gap-=b.N*Math.round(gap/b.N);const two=a[q]>a[p]*.08;
+return{T,direct:two?[tA,tB]:[tA],gap:two?Math.abs(gap)/b.sr*c*1000:0,ratio:a[q]/a[p]}}
+function leftover(b,G,P){const A=align(b,G,P.T);let e=0;for(let k=0;k<=b.K;k++){A.re[k]-=P.T.re[k];A.im[k]-=P.T.im[k];e+=A.re[k]**2+A.im[k]**2}A.e=e;return A}
+const nearest=b=>b.K*b.sr/b.N>9000?45:70,FAR=800;
 const mmPer=(b,c)=>c/(b.sr*UP)/2*1000;
-const nearest=b=>b.K*b.sr/b.N>9000?45:80;
-function peak(b,a,c,lo,hi){const u=mmPer(b,c),i0=Math.floor(nearest(b)/u),i1=Math.ceil(800/u);let p=-1;for(let i=Math.max(i0+1,Math.floor(lo/u));i<Math.min(i1,hi/u);i++)if(a[i]>=a[i-1]&&a[i]>a[i+1]&&(p<0||a[i]>a[p]))p=i;
-if(p<0)return null;return{mm:vertex(a,p)*u,snr:a[p]/(mid(a.subarray(i0,i1))||1e-12),a}}
-function echo(b,G,c,lo=0,hi=800){const e=peak(b,toTime(b,G),c,lo,hi);if(!e)return null;const[x,y]=at(b,G,e.mm/mmPer(b,c));e.phase=Math.atan2(y,x);return e}
-// Follows one echo. It never jumps to a different one unless the old one is gone and the new one repeats.
-class Tracker{constructor(){this.mm=null;this.miss=0;this.want=null;this.n=0;this.state='search'}
-step(b,a,c){const near=nearest(b);if(this.mm!=null){const e=peak(b,a,c,this.mm-55,this.mm+55);if(e&&e.snr>2.5){this.mm=e.mm;this.miss=0;this.state='lock';return e}
-this.miss++;this.state=this.mm<near+40?'close':'hold';if(this.miss<(this.state=='close'?12:6))return null;this.mm=null;this.want=null}
-const e=peak(b,a,c,0,800);this.state=this.state=='close'?'close':'search';if(!e||e.snr<4){this.want=null;return null}
-if(this.want!=null&&Math.abs(e.mm-this.want)<30)this.n++;else this.n=1;this.want=e.mm;if(this.n>=3){this.mm=e.mm;this.miss=0;this.state='lock';return e}return null}}
+// Add chirps up as if the phone moved at each trial speed. The true speed stacks the wall echo and nothing else.
+const SPEEDS=[];for(let v=-150;v<=150;v+=15)SPEEDS.push(v);
+function profiles(b,L,P,c,speeds=SPEEDS){const m=mid(L.map(G=>G.e));L=L.map((G,i)=>({G,i:i-L.length+1})).filter(o=>o.G.e<m*4);const u=mmPer(b,c),n=Math.ceil((FAR+20)/u),out=P.direct.map(()=>({a:new Float64Array(n),v:new Float64Array(n),u}));
+for(const v of speeds){const S=zero(b);for(const{G,i}of L){const d=-2*v*i*b.N/b.sr/1000/c*2*Math.PI*b.sr/b.N;for(let k=0;k<=b.K;k++){const w=d*(b.k0+k),cs=Math.cos(w),sn=Math.sin(w);S.re[k]+=(G.re[k]*cs-G.im[k]*sn)/L.length;S.im[k]+=(G.re[k]*sn+G.im[k]*cs)/L.length}}
+const a=toTime(b,S);P.direct.forEach((t,j)=>{const o=out[j],s=Math.round(t*UP);for(let i=0;i<n;i++){const x=a[(s+i)%a.length];if(x>o.a[i]){o.a[i]=x;o.v[i]=v}}})}return out}
+function peaks(b,p){const o=[],i0=Math.ceil(nearest(b)/p.u),n=p.a.length,f=mid(p.a.subarray(i0))||1e-12;for(let i=i0+1;i<n-1;i++)if(p.a[i]>=p.a[i-1]&&p.a[i]>p.a[i+1])o.push({mm:vertex(p.a,i)*p.u,h:p.a[i],snr:p.a[i]/f,v:p.v[i]});return o}
+// Follows one wall. A double bounce is always farther than the real echo, so a near peak wins over a far one of similar size.
+class Tracker{constructor(){this.mm=null;this.ch=0;this.miss=0;this.seen=[]}
+step(b,ps,dt){const all=ps.map((p,ch)=>peaks(b,p).map(e=>({...e,ch}))).flat();
+const tall=Math.max(0,...all.map(e=>e.h));if(this.mm!=null){const g=this.mm-this.v*dt,e=all.filter(e=>e.ch==this.ch&&Math.abs(e.mm-g)<28&&e.snr>2&&e.h>tall*.25).sort((x,y)=>y.h-x.h)[0];
+if(e){this.mm+=(e.mm-this.mm)*.8;this.v=this.v*.5+e.v*.5;this.miss=0;return e}
+if(++this.miss<8)return null;this.close=this.mm<nearest(b)+50;this.mm=null;this.seen=[]}
+const big=all.filter(e=>e.snr>2.9),h=Math.max(0,...big.map(e=>e.h)),e=big.filter(e=>e.h>h*.55).sort((x,y)=>x.mm-y.mm)[0];this.seen.push(e);if(this.seen.length>7)this.seen.shift();
+if(e){const s=this.seen.filter(o=>o&&o.ch==e.ch&&Math.abs(o.mm-e.mm)<35).length;if(s>=4){this.mm=e.mm;this.ch=e.ch;this.v=e.v;this.miss=0;this.close=false;return e}}return null}}
+// Exact reading for a phone at rest, near a known rough distance.
+function rest(b,L,P,c,ch,g){const m=mid(L.map(G=>G.e));L=L.filter(G=>G.e<=m*3);const S=zero(b);for(const G of L)for(let k=0;k<=b.K;k++){S.re[k]+=G.re[k]/L.length;S.im[k]+=G.im[k]/L.length}
+const a=toTime(b,S),u=mmPer(b,c),s=P.direct[ch]*UP,n=Math.ceil(FAR/u),q=new Float64Array(n);for(let i=0;i<n;i++)q[i]=a[(Math.round(s)+i)%a.length];const e=peaks(b,{a:q,v:q,u}).filter(e=>Math.abs(e.mm-g)<40).sort((x,y)=>y.h-x.h)[0];if(!e)return null;
+const t=(e.mm/u+Math.round(s))/UP;let x=0,y=0;for(let k=0;k<=b.K;k++){const w=2*Math.PI*t*(b.k0+k)/b.N,cs=Math.cos(w),sn=Math.sin(w);x+=S.re[k]*cs-S.im[k]*sn;y+=S.re[k]*sn+S.im[k]*cs}e.phase=Math.atan2(y,x);e.ch=ch;return e}
 // Envelope gives the coarse distance; carrier phase sharpens it (valid while the coarse error is under half a cycle).
 function moved(b,A,B,c){const f=(b.k0+b.K/2)*b.sr/b.N;let d=A.phase-B.phase;d-=2*Math.PI*Math.round(d/2/Math.PI);const coarse=A.mm-B.mm;return{coarse,fine:coarse-d/(2*Math.PI*f)*c/2*1000}}
 </script>
 <script>{
-const $=i=>document.getElementById(i),N=2048,store='echo-ruler-1';
-let ctx,src,stream,ring,total=0,b,bg=null,start=null,busy=false,timer,trials=[],last=null,trk=new Tracker(),hist=[];
+const $=i=>document.getElementById(i),N=1024,STACK=12,store='echo-ruler-3';
+let ctx,src,stream,ring,total=0,b,bg=null,start=null,busy=false,timer,trials=[],last=null,trk=new Tracker(),hist=[],L=[],phone=null,raw=null,used=0,wav=null;
 const ids=['known','temp','mode','side'];
 try{const s=JSON.parse(localStorage.getItem(store)||'{}');trials=Array.isArray(s.t)?s.t:[];ids.forEach(i=>{if(s[i]!=null)$(i).value=s[i]})}catch{}
 const save=()=>{try{localStorage.setItem(store,JSON.stringify({t:trials,...Object.fromEntries(ids.map(i=>[i,$(i).value]))}))}catch{}};
 const say=t=>$('msg').textContent=t,wait=ms=>new Promise(r=>setTimeout(r,ms)),c=()=>speed(+$('temp').value||68);
-const lock=v=>{busy=v;['a','bg','sweep','mode','side'].forEach(i=>$(i).disabled=v||(!ctx&&!['mode','side'].includes(i)));$('b').disabled=v||!start};
+const lock=v=>{busy=v;['bg','sweep','mode','side'].forEach(i=>$(i).disabled=v||(!ctx&&!['mode','side'].includes(i)));$('a').disabled=$('rec').disabled=v||!ctx||!bg;$('b').disabled=v||!start};
 function push(x){for(let i=0;i<x.length;i++)ring[(total+i)%ring.length]=x[i];total+=x.length}
 function latest(n){const o=new Float32Array(n);for(let i=0;i<n;i++)o[i]=ring[(total-n+i+ring.length*4)%ring.length];return o}
 async function take(n){const goal=total+n,t=Date.now();while(total<goal){if(!ctx||Date.now()-t>6000)throw Error('The mic stopped sending sound. Tap Stop, then start again.');await wait(30)}return latest(n)}
 function play(buf,loop=true){hush();src=ctx.createBufferSource();src.buffer=buf;src.loop=loop;src.connect(ctx.destination);src.start()}
 function hush(){try{src&&src.stop()}catch{}src=null}
-function sound(data){const s=$('side').value,B=ctx.createBuffer(2,data.length,ctx.sampleRate);if(s!='r')B.copyToChannel(data,0);if(s!='l')B.copyToChannel(data,1);return B}
-function setChirp(){start=null;bg=null;trk=new Tracker();hist=[];if(!ctx)return;b=$('mode').value=='hi'?band(N,ctx.sampleRate,17000,22000):band(N,ctx.sampleRate,6000,20000);play(sound(chirp(b)));lock(busy)}
+function sound(data){const s=$('side').value,B=ctx.createBuffer(2,data.length,ctx.sampleRate);const h=data.length>>1,late=data.length==N&&s=='both'?Float32Array.from(data,(_,i)=>data[(i+h)%N]):data;if(s!='r')B.copyToChannel(data,0);if(s!='l')B.copyToChannel(late,1);return B}
+const reset=()=>{trk=new Tracker();hist=[];L=[];used=total};
+function setChirp(keep){start=null;if(!keep){bg=null;$('geo').textContent='Not learned yet. Do this again if you change the volume, chirp or speaker.'}reset();if(!ctx)return;b=$('mode').value=='hi'?band(N,ctx.sampleRate,17000,22000):band(N,ctx.sampleRate,6000,20000);play(sound(chirp(b)));lock(busy)}
 async function on(){
   $('power').disabled=true;
   try{
     if(!navigator.mediaDevices?.getUserMedia)throw{name:'NotAllowedError'};
     ctx=new (window.AudioContext||webkitAudioContext)({latencyHint:'interactive'});ctx.resume();
     stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}});
-    await ctx.resume();ring=new Float32Array(ctx.sampleRate*4);total=0;
+    await ctx.resume();ring=new Float32Array(ctx.sampleRate*12);total=0;
     const mic=ctx.createMediaStreamSource(stream),mute=ctx.createGain();mute.gain.value=0;let node;
     try{const u=URL.createObjectURL(new Blob(["registerProcessor('tap',class extends AudioWorkletProcessor{process(i){const x=i[0][0];if(x)this.port.postMessage(x.slice());return true}})"],{type:'text/javascript'}));await ctx.audioWorklet.addModule(u);node=new AudioWorkletNode(ctx,'tap');node.port.onmessage=e=>push(e.data)}
     catch{node=ctx.createScriptProcessor(2048,1,1);node.onaudioprocess=e=>push(e.inputBuffer.getChannelData(0))}
     mic.connect(node);node.connect(mute);mute.connect(ctx.destination);
-    setChirp();$('power').textContent='Stop';say('Running at '+ctx.sampleRate/1000+' kHz. Turn volume up to about 70%. The red mark should sit at the wall.');timer=setInterval(live,160);lock(false);
+    setChirp();$('power').textContent='Stop';say('Running. Set the volume to about 70%, then tap Learn my phone below.');timer=setInterval(live,70);lock(false);
   }catch(e){const n=e&&e.name;off();say(n=='NotAllowedError'?'The mic was blocked. Open this page in Safari, tap Start, and allow the mic. If the page reloads, tap Start again.':n=='NotFoundError'?'No microphone was found.':'Could not start audio: '+(e.message||n))}
   $('power').disabled=false}
-function off(){clearInterval(timer);hush();stream?.getTracks().forEach(t=>t.stop());ctx?.close().catch(()=>{});ctx=stream=null;start=null;bg=null;last=null;$('power').textContent='Start sound and mic';$('live').textContent='Not started';$('lock').textContent='';lock(false);draw()}
-function live(){if(busy||!src||total<N*5)return;const a=strengths(b,latest(N*5),bg),e=trk.step(b,a,c());hist.push(e?1:0);if(hist.length>40)hist.shift();
-  last=e||{mm:trk.mm||0,snr:trk.mm?9:0,a};
-  $('live').textContent=trk.state=='close'?'Too close':trk.mm!=null?Math.round(trk.mm)+' mm':'Searching';
-  $('lock').textContent='Signal '+Math.round(hist.reduce((x,y)=>x+y,0)/hist.length*100)+'%'+(trk.state=='hold'?', holding last reading':'');draw()}
-async function still(){if(trk.state=='close')throw Error('Too close to the wall. Back up a little.');if(trk.mm==null)throw Error('No steady echo yet. Wait until a distance shows, then tap again.');
-  const g=trk.mm;await wait(600);const n=N*24,d=await take(n),near=x=>echo(b,average(b,x,bg),c(),g-45,g+45),A=near(d.subarray(0,n/2)),B=near(d.subarray(n/2)),E=near(d);
-  if(!E||!A||!B||E.snr<4)throw Error('The echo faded while measuring. Turn the volume up a bit or try the other chirp.');if(Math.abs(A.mm-B.mm)>4)throw Error('The phone moved while measuring. Let go and try again.');trk.mm=E.mm;last=E;draw();return E}
+function off(){clearInterval(timer);hush();stream?.getTracks().forEach(t=>t.stop());ctx?.close().catch(()=>{});ctx=stream=null;start=null;bg=null;last=null;L=[];hist=[];$('power').textContent='Start sound and mic';$('live').textContent='Not started';$('lock').textContent='';lock(false);draw()}
+function live(){if(busy||!src||!bg)return;if(total-used>N*STACK)used=total-N*STACK;const fresh=Math.floor((total-used)/N);if(fresh<2)return;
+  const x=latest(total-used).subarray(0,fresh*N);used+=fresh*N;for(const G of cut(b,x))L.push(leftover(b,G,bg));L=L.slice(-STACK);if(L.length<STACK)return;
+  const ps=profiles(b,L,bg,c()),e=trk.step(b,ps,fresh*N/ctx.sampleRate);hist.push(e?1:0);if(hist.length>60)hist.shift();
+  last={mm:trk.mm,p:ps[trk.ch]||ps[0]};$('live').textContent=trk.mm!=null?Math.round(trk.mm)+' mm':trk.close?'Too close':'Searching';
+  $('lock').textContent='Signal '+Math.round(hist.reduce((x,y)=>x+y,0)/hist.length*100)+'%';draw()}
+async function still(ch){if(trk.mm==null)throw Error(trk.close?'Too close to the wall. Back up a little.':'No steady echo yet. Wait until a distance shows, then tap again.');
+  const g=trk.mm,k=ch==null?trk.ch:ch;await wait(600);const F=cut(b,await take(N*64)).map(G=>leftover(b,G,bg)),A=rest(b,F.slice(0,32),bg,c(),k,g),B=rest(b,F.slice(32),bg,c(),k,g),E=rest(b,F,bg,c(),k,g);reset();
+  if(!E||!A||!B||E.snr<4)throw Error('The echo faded while measuring. Turn the volume up a bit, learn the phone again, and retry.');if(Math.abs(A.mm-B.mm)>4)throw Error('The phone moved while measuring. Let go and try again.');return E}
 async function job(f){if(busy||!ctx)return;lock(true);try{await f()}catch(e){say(e.message)}lock(false)}
 $('power').onclick=()=>ctx?off():on();
 $('a').onclick=()=>job(async()=>{start=null;say('Measuring. Hands off for two seconds.');start=await still();say('Start saved at '+start.mm.toFixed(0)+' mm. Slide the phone, then tap Mark end.')});
-$('b').onclick=()=>job(async()=>{const k=+$('known').value;if(!(k>0))throw Error('Enter the ruler distance first.');say('Measuring. Hands off for two seconds.');const e=await still(),m=moved(b,start,e,c());trials.push({k,s:m.fine,e:m.coarse,q:Math.min(start.snr,e.snr),m:$('mode').value,p:$('side').value,f:+$('temp').value});start=null;save();show();say('Measured '+m.fine.toFixed(1)+' mm. Slide back and tap Mark start for the next trial.')});
-$('bg').onclick=()=>job(async()=>{say('Listening to open space for two seconds.');await wait(600);const d=await take(N*24);bg=average(b,d);start=null;say('Saved. The phone\'s own echo is now removed.')});
-$('mode').onchange=$('side').onchange=()=>{setChirp();save()};$('temp').onchange=$('known').onchange=save;
+$('b').onclick=()=>job(async()=>{const k=+$('known').value;if(!(k>0))throw Error('Enter the ruler distance first.');say('Measuring. Hands off for two seconds.');const e=await still(start.ch),m=moved(b,start,e,c());if(Math.abs(m.fine-m.coarse)>3)throw Error('That reading was not clean enough to trust, so it was not saved. Tap Mark start and redo it.');trials.push({k,s:m.fine,e:m.coarse,q:Math.min(start.snr,e.snr),m:$('mode').value,p:$('side').value,f:+$('temp').value});start=null;save();show();say('Measured '+m.fine.toFixed(1)+' mm. Slide back and tap Mark start for the next trial.')});
+$('bg').onclick=()=>job(async()=>{bg=null;start=null;say('Learning. Hands off for three seconds.');await wait(900);raw=await take(N*96);const P=learn(b,raw,c());bg=P;reset();
+  const spread=mid(cut(b,raw).map(G=>leftover(b,G,P).e)),e=P.T.re.reduce((a,x,i)=>a+x*x+P.T.im[i]**2,0),clean=10*Math.log10(e/(spread||1e-12));
+  $('geo').textContent=(P.direct.length>1?(P.gap<25?'Both channels come out of one speaker right now.':'Two speakers heard. One is about '+Math.round(P.gap)+' mm farther from the mic.'):'One speaker heard.')+' Sound quality '+Math.round(clean)+' dB.'+(clean<8?' That is low, so turn the volume up and learn again.':'');
+  say('Learned. Now point the charging port at a wall 400 mm away.')});
+function toWav(parts,sr){const n=parts.reduce((a,p)=>a+p.length,0),v=new DataView(new ArrayBuffer(44+n*2)),t=(o,s)=>[...s].forEach((ch,i)=>v.setUint8(o+i,ch.charCodeAt(0)));let m=1e-9;for(const p of parts)for(const x of p)m=Math.max(m,Math.abs(x));
+  t(0,'RIFF');v.setUint32(4,36+n*2,true);t(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);t(36,'data');v.setUint32(40,n*2,true);let o=44;for(const p of parts)for(const x of p){v.setInt16(o,x/m*32000,true);o+=2}return v.buffer}
+$('rec').onclick=()=>job(async()=>{say('Recording. Slowly slide from 400 mm to 100 mm from the wall.');const sr=ctx.sampleRate,goal=total+sr*10;let t=Date.now();while(total<goal){if(!ctx||Date.now()-t>15000)throw Error('The mic stopped. Tap Stop, then start again.');await wait(50)}
+  const x=latest(sr*10);wav=new File([toWav([raw,x],sr)],`echo_${$('mode').value}_${$('side').value}_${sr}_learn${raw.length}.wav`,{type:'audio/wav'});$('save').disabled=false;reset();say('Recorded. Tap Save recording, then attach the file in your Claude chat.')});
+$('save').onclick=async()=>{if(!wav)return;try{if(navigator.canShare&&navigator.canShare({files:[wav]})){await navigator.share({files:[wav]});return}}catch(e){if(e.name=='AbortError')return}const u=URL.createObjectURL(wav),a=document.createElement('a');a.href=u;a.download=wav.name;a.click();setTimeout(()=>URL.revokeObjectURL(u),60000)};
+$('mode').onchange=$('side').onchange=()=>{setChirp();save();if(ctx)say('Changed. Tap Learn my phone again.')};$('temp').onchange=$('known').onchange=save;
 $('sweep').onclick=()=>job(async()=>{
   const sr=ctx.sampleRate,out=[],L=Math.round(sr*.45),n=Math.round(sr*.2),lvl=(x,f)=>{let p=0,q=0;for(let i=0;i<x.length;i++){const w=.5-.5*Math.cos(2*Math.PI*i/x.length);p+=w*x[i]*Math.cos(2*Math.PI*f*i/sr);q+=w*x[i]*Math.sin(2*Math.PI*f*i/sr)}return 20*Math.log10(Math.hypot(p,q)/x.length+1e-9)};
   try{hush();await wait(400);const quiet=await take(n);
   for(let f=14000;f<=23000&&f<sr/2;f+=1000){say('Testing '+f/1000+' kHz');const d=new Float32Array(L);for(let i=0;i<L;i++)d[i]=.6*Math.min(1,i/1500,(L-i)/1500)*Math.sin(2*Math.PI*f*i/sr);play(sound(d),false);await wait(180);const x=await take(n);const floor=[-150,-75,0,75,150].reduce((s,o)=>s+lvl(quiet,f+o),0)/5;out.push([f/1000,lvl(x,f)-floor]);await wait(200)}
   $('bars').innerHTML=out.map(([f,v])=>`<div class="bar"><span>${f} kHz</span><i style="width:${Math.max(1,Math.min(100,v/70*100))}%"></i><span>${v>12?Math.round(v)+' dB':'lost'}</span></div>`).join('');
   const ok=out.filter(o=>o[1]>12);say(ok.length?'Highest pitch this phone played and heard: '+ok[ok.length-1][0]+' kHz.':'No tones were heard. Turn the volume up.')}
-  finally{if(ctx){const keep=$('msg').textContent;setChirp();say(keep)}}});
+  finally{if(ctx){const keep=$('msg').textContent;setChirp(true);say(keep)}}});
 function show(){
   $('rows').innerHTML=trials.map((t,i)=>`<tr><td>${i+1}, ${t.m=='hi'?'quiet':'audible'}</td><td>${(+t.k).toFixed(1)}</td><td>${(+t.s).toFixed(1)}</td><td>${t.s-t.k>0?'+':''}${(t.s-t.k).toFixed(1)}</td></tr>`).join('');
   const e=trials.map(t=>Math.abs(t.s-t.k));$('sum').textContent=e.length?'Average error '+(e.reduce((a,x)=>a+x,0)/e.length).toFixed(1)+' mm':'No trials yet';
@@ -164,9 +194,9 @@ $('copy').onclick=async()=>{const t='trial,ruler_mm,sound_mm,coarse_mm,echo_qual
 function draw(){const v=$('plot'),w=v.clientWidth,h=v.clientHeight,r=devicePixelRatio||1;v.width=w*r;v.height=h*r;const g=v.getContext('2d');g.scale(r,r);const X=m=>8+m/800*(w-16),base=h-34;g.strokeStyle=g.fillStyle='#171611';g.lineWidth=1.5;g.font='700 16px "Barlow Condensed",sans-serif';g.textAlign='center';
   for(let m=0;m<=800;m+=20){g.beginPath();g.moveTo(X(m),base);g.lineTo(X(m),base+(m%100?6:13));g.stroke();if(m%200==0){g.textAlign=m==0?'left':m==800?'right':'center';g.fillText(m==800?'800 mm':m,X(m)+(m==0?-4:m==800?4:0),h-4)}}
   g.beginPath();g.moveTo(8,base);g.lineTo(w-8,base);g.stroke();
-  if(!last)return;const u=mmPer(b,c()),a=last.a,i0=Math.floor(nearest(b)/u),i1=Math.min(a.length,Math.ceil(800/u));let m=1e-12;for(let i=i0;i<i1;i++)m=Math.max(m,a[i]);
-  g.beginPath();g.moveTo(X(nearest(b)),base);for(let i=i0;i<i1;i++)g.lineTo(X(i*u),base-a[i]/m*(base-14));g.lineTo(X(800),base);g.fill();
-  if(last.snr>4){g.strokeStyle='#c4201a';g.lineWidth=3;g.beginPath();g.moveTo(X(last.mm),4);g.lineTo(X(last.mm),base+14);g.stroke()}}
+  if(!last||!last.p)return;const{a,u}=last.p,i0=Math.floor(nearest(b)/u),i1=Math.min(a.length,Math.ceil(800/u));let m=1e-12;for(let i=i0;i<i1;i++)m=Math.max(m,a[i]);
+  g.beginPath();g.moveTo(X(i0*u),base);for(let i=i0;i<i1;i++)g.lineTo(X(i*u),base-a[i]/m*(base-14));g.lineTo(X((i1-1)*u),base);g.fill();
+  if(last.mm!=null){g.strokeStyle='#c4201a';g.lineWidth=3;g.beginPath();g.moveTo(X(last.mm),4);g.lineTo(X(last.mm),base+14);g.stroke()}}
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&ctx){off();say('Stopped because the page was hidden. Tap Start to go again.')}});
 const ro=new ResizeObserver(draw);ro.observe($('plot'));show();draw();
 }</script></body></html>
