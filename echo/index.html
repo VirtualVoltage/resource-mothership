@@ -29,6 +29,7 @@ header .big{font-size:52px}header button{border-color:#171611;background:transpa
 <p>Can a phone's speaker and mic measure a 200 mm slide?</p>
 <canvas id="plot" role="img" aria-label="Echo strength by distance from the phone"></canvas>
 <div class="big" id="live">Not started</div>
+<p id="lock" style="margin:0"></p>
 <p id="msg" role="status">Open this page in Safari. It cannot use the mic inside the Claude app.</p>
 <button class="go" id="power">Start sound and mic</button>
 </header>
@@ -39,7 +40,7 @@ header .big{font-size:52px}header button{border-color:#171611;background:transpa
 <button id="a" disabled>Mark start</button>
 <button id="b" disabled>Mark end</button>
 </div>
-<p>Tap Mark start and let go. When it says to, slide the phone straight toward the wall by your exact ruler distance, then tap Mark end and let go.</p>
+<p>Tap Mark start and let go. When it says to, slide the phone straight toward the wall by your exact ruler distance, then tap Mark end and let go. Stay at least 100 mm from the wall.</p>
 <div class="row">
 <label>Ruler distance (mm)<input id="known" type="number" inputmode="decimal" value="200" min="10" max="600"></label>
 <label>Air temperature (°F)<input id="temp" type="number" inputmode="decimal" value="68" min="0" max="120"></label>
@@ -79,18 +80,32 @@ function respond(b,frame){const re=Float64Array.from(frame),im=new Float64Array(
 for(let k=0;k<=b.K;k++){const w=.5-.5*Math.cos(2*Math.PI*k/b.K),c=Math.cos(b.ph(k)),s=Math.sin(b.ph(k)),i=b.k0+k;G.re[k]=w*(re[i]*c+im[i]*s);G.im[k]=w*(im[i]*c-re[i]*s)}
 const a=toTime(b,G);let p=0;for(let i=1;i<a.length;i++)if(a[i]>a[p])p=i;const t=vertex(a,p),[x,y]=at(b,G,t),q=x*x+y*y||1;
 for(let k=0;k<=b.K;k++){const w=2*Math.PI*t*(b.k0+k)/(b.N*UP),c=Math.cos(w),s=Math.sin(w),u=G.re[k]*c-G.im[k]*s,v=G.re[k]*s+G.im[k]*c;G.re[k]=(u*x+v*y)/q;G.im[k]=(v*x-u*y)/q}return G}
-function average(b,data,bg){const n=Math.floor(data.length/b.N),S={re:new Float64Array(b.K+1),im:new Float64Array(b.K+1)};for(let f=0;f<n;f++){const G=respond(b,data.subarray(f*b.N,(f+1)*b.N));for(let k=0;k<=b.K;k++){S.re[k]+=G.re[k]/n;S.im[k]+=G.im[k]/n}}
-if(bg)for(let k=0;k<=b.K;k++){S.re[k]-=bg.re[k];S.im[k]-=bg.im[k]}return S}
+function frames(b,data,bg){const o=[];for(let f=0;(f+1)*b.N<=data.length;f++){const G=respond(b,data.subarray(f*b.N,(f+1)*b.N));if(bg)for(let k=0;k<=b.K;k++){G.re[k]-=bg.re[k];G.im[k]-=bg.im[k]}o.push(G)}return o}
+function mean(b,L){const S={re:new Float64Array(b.K+1),im:new Float64Array(b.K+1)};for(const G of L)for(let k=0;k<=b.K;k++){S.re[k]+=G.re[k]/L.length;S.im[k]+=G.im[k]/L.length}return S}
+const mid=a=>Array.from(a).sort((x,y)=>x-y)[a.length>>1];
+// For a phone at rest: average with phase, after dropping frames broken by audio glitches.
+function average(b,data,bg){let L=frames(b,data,bg);for(let n=0;n<2;n++){const M={re:new Float64Array(b.K+1),im:new Float64Array(b.K+1)};for(let k=0;k<=b.K;k++){M.re[k]=mid(L.map(G=>G.re[k]));M.im[k]=mid(L.map(G=>G.im[k]))}
+const d=L.map(G=>{let e=0;for(let k=0;k<=b.K;k++)e+=(G.re[k]-M.re[k])**2+(G.im[k]-M.im[k])**2;return e}),m=mid(d);L=L.filter((_,i)=>d[i]<=m*4+1e-12)}return mean(b,L)}
+// For a moving phone: median of the strengths only, since phase cancels out when the phone moves.
+function strengths(b,data,bg){const L=frames(b,data,bg).map(G=>toTime(b,G)),o=new Float64Array(L[0].length);for(let i=0;i<o.length;i++)o[i]=mid(L.map(a=>a[i]));return o}
 const speed=f=>331.3*Math.sqrt(1+(f-32)/1.8/273.15);
 const mmPer=(b,c)=>c/(b.sr*UP)/2*1000;
-function echo(b,G,c,lo=100,hi=800){const a=toTime(b,G),u=mmPer(b,c),i0=Math.floor(lo/u),i1=Math.ceil(hi/u);let p=-1;for(let i=i0+1;i<i1;i++)if(a[i]>=a[i-1]&&a[i]>a[i+1]&&(p<0||a[i]>a[p]))p=i;
-if(p<0)return null;const t=vertex(a,p),[x,y]=at(b,G,t),s=Array.from(a.subarray(i0,i1)).sort((m,n)=>m-n);return{mm:t*u,phase:Math.atan2(y,x),snr:a[p]/(s[s.length>>1]||1e-12),a}}
+const nearest=b=>b.K*b.sr/b.N>9000?45:80;
+function peak(b,a,c,lo,hi){const u=mmPer(b,c),i0=Math.floor(nearest(b)/u),i1=Math.ceil(800/u);let p=-1;for(let i=Math.max(i0+1,Math.floor(lo/u));i<Math.min(i1,hi/u);i++)if(a[i]>=a[i-1]&&a[i]>a[i+1]&&(p<0||a[i]>a[p]))p=i;
+if(p<0)return null;return{mm:vertex(a,p)*u,snr:a[p]/(mid(a.subarray(i0,i1))||1e-12),a}}
+function echo(b,G,c,lo=0,hi=800){const e=peak(b,toTime(b,G),c,lo,hi);if(!e)return null;const[x,y]=at(b,G,e.mm/mmPer(b,c));e.phase=Math.atan2(y,x);return e}
+// Follows one echo. It never jumps to a different one unless the old one is gone and the new one repeats.
+class Tracker{constructor(){this.mm=null;this.miss=0;this.want=null;this.n=0;this.state='search'}
+step(b,a,c){const near=nearest(b);if(this.mm!=null){const e=peak(b,a,c,this.mm-55,this.mm+55);if(e&&e.snr>2.5){this.mm=e.mm;this.miss=0;this.state='lock';return e}
+this.miss++;this.state=this.mm<near+40?'close':'hold';if(this.miss<(this.state=='close'?12:6))return null;this.mm=null;this.want=null}
+const e=peak(b,a,c,0,800);this.state=this.state=='close'?'close':'search';if(!e||e.snr<4){this.want=null;return null}
+if(this.want!=null&&Math.abs(e.mm-this.want)<30)this.n++;else this.n=1;this.want=e.mm;if(this.n>=3){this.mm=e.mm;this.miss=0;this.state='lock';return e}return null}}
 // Envelope gives the coarse distance; carrier phase sharpens it (valid while the coarse error is under half a cycle).
 function moved(b,A,B,c){const f=(b.k0+b.K/2)*b.sr/b.N;let d=A.phase-B.phase;d-=2*Math.PI*Math.round(d/2/Math.PI);const coarse=A.mm-B.mm;return{coarse,fine:coarse-d/(2*Math.PI*f)*c/2*1000}}
 </script>
 <script>{
 const $=i=>document.getElementById(i),N=2048,store='echo-ruler-1';
-let ctx,src,stream,ring,total=0,b,bg=null,start=null,busy=false,timer,trials=[],last=null;
+let ctx,src,stream,ring,total=0,b,bg=null,start=null,busy=false,timer,trials=[],last=null,trk=new Tracker(),hist=[];
 const ids=['known','temp','mode','side'];
 try{const s=JSON.parse(localStorage.getItem(store)||'{}');trials=Array.isArray(s.t)?s.t:[];ids.forEach(i=>{if(s[i]!=null)$(i).value=s[i]})}catch{}
 const save=()=>{try{localStorage.setItem(store,JSON.stringify({t:trials,...Object.fromEntries(ids.map(i=>[i,$(i).value]))}))}catch{}};
@@ -102,7 +117,7 @@ async function take(n){const goal=total+n,t=Date.now();while(total<goal){if(!ctx
 function play(buf,loop=true){hush();src=ctx.createBufferSource();src.buffer=buf;src.loop=loop;src.connect(ctx.destination);src.start()}
 function hush(){try{src&&src.stop()}catch{}src=null}
 function sound(data){const s=$('side').value,B=ctx.createBuffer(2,data.length,ctx.sampleRate);if(s!='r')B.copyToChannel(data,0);if(s!='l')B.copyToChannel(data,1);return B}
-function setChirp(){start=null;bg=null;if(!ctx)return;b=$('mode').value=='hi'?band(N,ctx.sampleRate,17000,22000):band(N,ctx.sampleRate,6000,20000);play(sound(chirp(b)));lock(busy)}
+function setChirp(){start=null;bg=null;trk=new Tracker();hist=[];if(!ctx)return;b=$('mode').value=='hi'?band(N,ctx.sampleRate,17000,22000):band(N,ctx.sampleRate,6000,20000);play(sound(chirp(b)));lock(busy)}
 async function on(){
   $('power').disabled=true;
   try{
@@ -117,9 +132,14 @@ async function on(){
     setChirp();$('power').textContent='Stop';say('Running at '+ctx.sampleRate/1000+' kHz. Turn volume up to about 70%. The red mark should sit at the wall.');timer=setInterval(live,160);lock(false);
   }catch(e){const n=e&&e.name;off();say(n=='NotAllowedError'?'The mic was blocked. Open this page in Safari, tap Start, and allow the mic. If the page reloads, tap Start again.':n=='NotFoundError'?'No microphone was found.':'Could not start audio: '+(e.message||n))}
   $('power').disabled=false}
-function off(){clearInterval(timer);hush();stream?.getTracks().forEach(t=>t.stop());ctx?.close().catch(()=>{});ctx=stream=null;start=null;bg=null;last=null;$('power').textContent='Start sound and mic';$('live').textContent='Not started';lock(false);draw()}
-function live(){if(busy||!src||total<N*4)return;last=echo(b,average(b,latest(N*4),bg),c());$('live').textContent=last&&last.snr>4?'Echo at '+Math.round(last.mm)+' mm':'No clear echo';draw()}
-async function still(){await wait(600);const n=N*24,d=await take(n),A=echo(b,average(b,d.subarray(0,n/2),bg),c()),B=echo(b,average(b,d.subarray(n/2),bg),c()),E=echo(b,average(b,d,bg),c());if(!E||E.snr<4)throw Error('The echo is too weak. Turn the volume up, try the other speaker channel, or use a bigger flat target.');if(Math.abs(moved(b,A,B,c()).coarse)>4)throw Error('The phone moved while measuring. Let go and try again.');last=E;draw();return E}
+function off(){clearInterval(timer);hush();stream?.getTracks().forEach(t=>t.stop());ctx?.close().catch(()=>{});ctx=stream=null;start=null;bg=null;last=null;$('power').textContent='Start sound and mic';$('live').textContent='Not started';$('lock').textContent='';lock(false);draw()}
+function live(){if(busy||!src||total<N*5)return;const a=strengths(b,latest(N*5),bg),e=trk.step(b,a,c());hist.push(e?1:0);if(hist.length>40)hist.shift();
+  last=e||{mm:trk.mm||0,snr:trk.mm?9:0,a};
+  $('live').textContent=trk.state=='close'?'Too close':trk.mm!=null?Math.round(trk.mm)+' mm':'Searching';
+  $('lock').textContent='Signal '+Math.round(hist.reduce((x,y)=>x+y,0)/hist.length*100)+'%'+(trk.state=='hold'?', holding last reading':'');draw()}
+async function still(){if(trk.state=='close')throw Error('Too close to the wall. Back up a little.');if(trk.mm==null)throw Error('No steady echo yet. Wait until a distance shows, then tap again.');
+  const g=trk.mm;await wait(600);const n=N*24,d=await take(n),near=x=>echo(b,average(b,x,bg),c(),g-45,g+45),A=near(d.subarray(0,n/2)),B=near(d.subarray(n/2)),E=near(d);
+  if(!E||!A||!B||E.snr<4)throw Error('The echo faded while measuring. Turn the volume up a bit or try the other chirp.');if(Math.abs(A.mm-B.mm)>4)throw Error('The phone moved while measuring. Let go and try again.');trk.mm=E.mm;last=E;draw();return E}
 async function job(f){if(busy||!ctx)return;lock(true);try{await f()}catch(e){say(e.message)}lock(false)}
 $('power').onclick=()=>ctx?off():on();
 $('a').onclick=()=>job(async()=>{start=null;say('Measuring. Hands off for two seconds.');start=await still();say('Start saved at '+start.mm.toFixed(0)+' mm. Slide the phone, then tap Mark end.')});
@@ -144,8 +164,8 @@ $('copy').onclick=async()=>{const t='trial,ruler_mm,sound_mm,coarse_mm,echo_qual
 function draw(){const v=$('plot'),w=v.clientWidth,h=v.clientHeight,r=devicePixelRatio||1;v.width=w*r;v.height=h*r;const g=v.getContext('2d');g.scale(r,r);const X=m=>8+m/800*(w-16),base=h-34;g.strokeStyle=g.fillStyle='#171611';g.lineWidth=1.5;g.font='700 16px "Barlow Condensed",sans-serif';g.textAlign='center';
   for(let m=0;m<=800;m+=20){g.beginPath();g.moveTo(X(m),base);g.lineTo(X(m),base+(m%100?6:13));g.stroke();if(m%200==0){g.textAlign=m==0?'left':m==800?'right':'center';g.fillText(m==800?'800 mm':m,X(m)+(m==0?-4:m==800?4:0),h-4)}}
   g.beginPath();g.moveTo(8,base);g.lineTo(w-8,base);g.stroke();
-  if(!last)return;const u=mmPer(b,c()),a=last.a,i0=Math.floor(100/u),i1=Math.min(a.length,Math.ceil(800/u));let m=1e-12;for(let i=i0;i<i1;i++)m=Math.max(m,a[i]);
-  g.beginPath();g.moveTo(X(100),base);for(let i=i0;i<i1;i++)g.lineTo(X(i*u),base-a[i]/m*(base-14));g.lineTo(X(800),base);g.fill();
+  if(!last)return;const u=mmPer(b,c()),a=last.a,i0=Math.floor(nearest(b)/u),i1=Math.min(a.length,Math.ceil(800/u));let m=1e-12;for(let i=i0;i<i1;i++)m=Math.max(m,a[i]);
+  g.beginPath();g.moveTo(X(nearest(b)),base);for(let i=i0;i<i1;i++)g.lineTo(X(i*u),base-a[i]/m*(base-14));g.lineTo(X(800),base);g.fill();
   if(last.snr>4){g.strokeStyle='#c4201a';g.lineWidth=3;g.beginPath();g.moveTo(X(last.mm),4);g.lineTo(X(last.mm),base+14);g.stroke()}}
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&ctx){off();say('Stopped because the page was hidden. Tap Start to go again.')}});
 const ro=new ResizeObserver(draw);ro.observe($('plot'));show();draw();
