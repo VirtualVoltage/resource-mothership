@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Part scan recorder</title>
+<meta name="claude:search" content="A phone page that records video and gyroscope data together. The person films a broken part with coins around it, then downloads one zip holding the video and the motion log. Full screen camera view with one record button.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:#14110f;color:#fff;font:17px/1.4 system-ui,-apple-system,Roboto,sans-serif;overflow:hidden}
+video{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#14110f}
+header{position:fixed;top:0;left:0;right:0;padding:calc(12px + env(safe-area-inset-top)) 16px 14px;background:rgba(20,17,15,.72);display:flex;justify-content:space-between;gap:12px;font-size:15px}
+main{position:fixed;bottom:0;left:0;right:0;padding:16px 16px calc(20px + env(safe-area-inset-bottom));background:rgba(20,17,15,.82);text-align:center}
+#msg{margin:0 auto 14px;max-width:34em;min-height:48px}
+button,a.b{font:600 17px system-ui,-apple-system,Roboto,sans-serif;min-height:52px;border:0;border-radius:10px;padding:10px 20px;color:#14110f;background:#d98a5b;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;margin:4px}
+button.q{background:#3a332e;color:#fff}button:disabled{opacity:.4}[hidden]{display:none!important}
+#rec{width:84px;height:84px;min-height:84px;border-radius:50%;background:#fff;border:6px solid #d98a5b;padding:0}
+#rec i{width:52px;height:52px;border-radius:50%;background:#d8291c}#rec.on i{width:32px;height:32px;border-radius:6px}
+:focus-visible{outline:3px solid #fff;outline-offset:3px}
+</style></head><body>
+<video id="v" playsinline muted autoplay></video>
+<header><span>Part scan <span id="ver">v1.0</span></span><span id="stat" role="status"></span></header>
+<main>
+<p id="msg" role="status">Put 2 or 3 coins flat around the part. Then film slowly all the way around it, high and low.</p>
+<button id="open">Turn on camera</button>
+<div id="live" hidden><button id="flash" class="q" hidden>Flash off</button><button id="rec" aria-label="Start recording"><i></i></button></div>
+<div id="done" hidden><button id="save">Download</button><button id="share" class="q" hidden>Share</button><button id="again" class="q">Film again</button></div>
+</main>
+<script>{
+const $=i=>document.getElementById(i),VER=$('ver').textContent,MAX=40;
+let stream,track,mr,chunks,motion=[],turn=[],frames=[],t0=0,rec=false,tick,file,torch=false,asked='not supported',fast=0,lock;
+const say=t=>$('msg').textContent=t,show=n=>['open','live','done'].forEach(i=>$(i).hidden=i!=n),r=(v,d=5)=>v==null?null:+v.toFixed(d);
+addEventListener('devicemotion',e=>{const g=e.rotationRate||{},a=e.accelerationIncludingGravity||{},l=e.acceleration||{};if(g.alpha==null&&a.x==null)return;asked='yes';
+  const s=Math.hypot(g.alpha||0,g.beta||0,g.gamma||0);fast=fast*.9+s*.1;if(rec)motion.push([r(performance.now()-t0,2),r(g.alpha),r(g.beta),r(g.gamma),r(a.x),r(a.y),r(a.z),r(l.x),r(l.y),r(l.z)])});
+addEventListener('deviceorientation',e=>{if(rec&&e.alpha!=null)turn.push([r(performance.now()-t0,2),r(e.alpha,3),r(e.beta,3),r(e.gamma,3)])});
+$('open').onclick=async()=>{
+  $('open').disabled=true;
+  try{if(window.DeviceMotionEvent&&DeviceMotionEvent.requestPermission){asked=await DeviceMotionEvent.requestPermission()=='granted'?'allowed':'denied'}}catch{asked='denied'}
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30}}});
+    track=stream.getVideoTracks()[0];$('v').srcObject=stream;await $('v').play().catch(()=>{});
+    const c=track.getCapabilities?track.getCapabilities():{};$('flash').hidden=!c.torch;
+    show('live');say('Tap the red button, then move slowly around the part. Keep the coins in view.');
+    setTimeout(()=>{if(!rec)$('stat').textContent=asked=='yes'?'Gyroscope on':'No gyroscope'},900);
+    if($('v').requestVideoFrameCallback){const f=(now,m)=>{if(rec)frames.push([r(now-t0,2),m.captureTime?r(m.captureTime-t0,2):null,r(m.mediaTime,4)]);if(stream)$('v').requestVideoFrameCallback(f)};$('v').requestVideoFrameCallback(f)}
+    if(navigator.wakeLock)navigator.wakeLock.request('screen').then(l=>lock=l).catch(()=>{});
+  }catch(e){say(e.name=='NotAllowedError'?'The camera is blocked. Allow it for this site in your browser settings, then reload.':'The camera could not start: '+e.message)}
+  $('open').disabled=false};
+$('flash').onclick=async()=>{try{await track.applyConstraints({advanced:[{torch:!torch}]});torch=!torch;$('flash').textContent=torch?'Flash on':'Flash off'}catch{say('This browser would not turn on the flash.')}};
+$('rec').onclick=()=>rec?stop():start();
+function start(){
+  const types=['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm'],type=window.MediaRecorder&&types.find(t=>MediaRecorder.isTypeSupported(t));
+  if(!type)return say('This browser cannot record video. Try Safari or Chrome.');
+  chunks=[];motion=[];turn=[];frames=[];file=null;
+  mr=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:9e6});mr.ondataavailable=e=>e.data.size&&chunks.push(e.data);mr.onstop=pack;mr.onerror=()=>say('Recording failed. Try again.');
+  mr.onstart=()=>{t0=performance.now();rec=true;$('rec').className='on';$('rec').setAttribute('aria-label','Stop recording');tick=setInterval(()=>{const s=(performance.now()-t0)/1000;$('stat').textContent=s.toFixed(0)+' s'+(motion.length?'':', no gyroscope');say(fast>70?'Too fast, slow down.':s<15?'Go all the way around, slowly.':'Now get it from higher and lower. Tap to stop when done.');if(s>=MAX)stop()},250)};
+  mr.start(1000)}
+function stop(){if(!rec)return;rec=false;clearInterval(tick);$('rec').className='';$('rec').setAttribute('aria-label','Start recording');mr.dur=performance.now()-t0;mr.stop()}
+const T=Uint32Array.from({length:256},(_,n)=>{for(let k=0;k<8;k++)n=n&1?n>>>1^0xedb88320:n>>>1;return n});
+const crc=u=>{let c=~0;for(let i=0;i<u.length;i++)c=T[(c^u[i])&255]^c>>>8;return ~c>>>0};
+async function zip(list){const out=[],dir=[];let at=0;for(const[n,b]of list){const u=new Uint8Array(await b.arrayBuffer()),name=new TextEncoder().encode(n),c=crc(u),h=(sig,x)=>{const d=new DataView(new ArrayBuffer(x?46:30));let o=0;const w=(v,s)=>{s==4?d.setUint32(o,v,true):d.setUint16(o,v,true);o+=s};w(sig,4);if(x)w(20,2);w(20,2);w(0,2);w(0,2);w(0,2);w(33,2);w(c,4);w(u.length,4);w(u.length,4);w(name.length,2);w(0,2);if(x){w(0,2);w(0,2);w(0,2);w(0,4);w(at,4)}return new Uint8Array(d.buffer)};
+  dir.push(h(0x02014b50,1),name);const q=h(0x04034b50,0);out.push(q,name,u);at+=q.length+name.length+u.length}
+  const size=dir.reduce((a,p)=>a+p.length,0),e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,list.length,true);e.setUint16(10,list.length,true);e.setUint32(12,size,true);e.setUint32(16,at,true);return new Blob([...out,...dir,e.buffer],{type:'application/zip'})}
+async function pack(){
+  show('done');$('save').disabled=true;say('Packing the scan.');
+  try{
+    const type=chunks[0]?chunks[0].type:mr.mimeType,ext=/mp4/.test(type||mr.mimeType)?'mp4':'webm',video=new Blob(chunks,{type}),s=track.getSettings?track.getSettings():{};
+    const info={version:VER,time:new Date().toString(),device:navigator.userAgent,seconds:r(mr.dur/1000,2),video:{type:mr.mimeType,width:s.width,height:s.height,fps:s.frameRate},flash:torch,motion_permission:asked,screen_angle:screen.orientation?screen.orientation.angle:window.orientation,
+      units:{time:'ms since recording started',rotation:'deg/s',acceleration:'m/s^2',orientation:'deg'},
+      motion_columns:['ms','rot_alpha','rot_beta','rot_gamma','acc_gravity_x','acc_gravity_y','acc_gravity_z','acc_x','acc_y','acc_z'],motion,orientation_columns:['ms','alpha','beta','gamma'],orientation:turn,frame_columns:['ms_shown','ms_captured','media_s'],frames};
+    const z=await zip([['video.'+ext,video],['motion.json',new Blob([JSON.stringify(info)])]]),d=new Date(),p=n=>String(n).padStart(2,'0');
+    file=new File([z],`scan_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.zip`,{type:'application/zip'});
+    $('share').hidden=!(navigator.canShare&&navigator.canShare({files:[file]}));$('save').disabled=false;
+    $('stat').textContent=(z.size/1e6).toFixed(0)+' MB';say(`${info.seconds.toFixed(0)} seconds of video and ${motion.length} gyroscope readings, in one file. It stays on this phone until you send it.`+(motion.length?'':' No gyroscope data came through, but the video is fine.'));
+  }catch(e){say('Could not pack the scan: '+e.message)}}
+$('save').onclick=()=>{const u=URL.createObjectURL(file),a=document.createElement('a');a.href=u;a.download=file.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),6e4)};
+$('share').onclick=()=>navigator.share({files:[file]}).catch(()=>{});
+$('again').onclick=()=>{show('live');$('stat').textContent='';say('Tap the red button to film again.')};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
+}</script></body></html>
