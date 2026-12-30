@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Photo to model">
+<link rel="apple-touch-icon" href="icon.png">
 <meta name="robots" content="noindex">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob: data: https://api.github.com; base-uri 'none'; form-action 'none'">
 <title>Photo to model</title>
@@ -91,9 +92,8 @@ a.btn{display:inline-flex;align-items:center;min-height:48px;padding:0 20px;bord
   <h2>Connect Claude</h2>
   <p>Do this once. After that, Make the model starts Claude by itself and the finished model shows up here.</p>
   <ol>
-    <li><b>Make a private folder on GitHub</b><p>Your photos and finished models go here, where only you can see them. Leave everything as it’s filled in and tap Create repository.</p><a class="btn" target="_blank" rel="noopener" id="l1">Open GitHub</a></li>
-    <li><b>Give this page a key to that folder</b><p>Under Repository access, pick Only select repositories, then photo-jobs. Generate the key, copy it and paste it here. It stays on this phone and only opens that one folder.</p><a class="btn" target="_blank" rel="noopener" id="l2">Make the key</a><label class="f">Key<input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_"></label><button class="go" id="check">Connect</button><p id="km" role="status"></p></li>
-    <li><b>Tell Claude to watch the folder</b><p>Make a new scheduled task and paste in the instructions. For the trigger pick GitHub event, the photo-jobs folder, then Release published. Pick photo-jobs as the repository too, and install the Claude app on GitHub if it asks.</p><div class="row"><button id="cp">Copy the instructions</button><a class="btn" target="_blank" rel="noopener" href="https://claude.ai/code/routines">Open Claude</a></div></li>
+    <li><b>Give this page a key to that folder</b><p>Under Repository access, pick Only select repositories, then photo-jobs. Generate the key, copy it and paste it here. It stays on this phone and only opens your private photo folder.</p><a class="btn" target="_blank" rel="noopener" id="l2">Make the key</a><label class="f">Key<input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_"></label><button class="go" id="check">Connect</button><p id="km" role="status"></p></li>
+    <li><b>Turn on the automatic start</b><p>Open Claude’s scheduled tasks, tap Photo to model, then Edit. Pick photo-jobs as the repository. Under Trigger tap +, then GitHub event, photo-jobs, Release published. Save.</p><a class="btn" target="_blank" rel="noopener" href="https://claude.ai/code/routines">Open Claude</a></li>
   </ol>
   <div class="row"><button id="off" hidden>Disconnect this phone</button></div>
 </div></section>
@@ -174,7 +174,7 @@ $('copy').onclick=()=>{const j=cur();if(j)flash($('copy'),copyText(words(j))?'Co
 $('auto').onclick=()=>{location.hash='connect'};
 
 /* ---------- straight to Claude, through a private GitHub folder ---------- */
-const REPO='VirtualVoltage/photo-jobs',GO='A new photo job was added to this repository. Read START.md and do the job it describes, from start to finish, without asking anything. Push your progress and the finished files straight to the default branch (main) as START.md says, not to a new branch.';
+const REPO='VirtualVoltage/photo-jobs';
 const LS={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}}};
 const key=()=>LS.get('ptm-key');const branch=()=>LS.get('ptm-branch')||'main';let sending=null;
 async function gh(path,o){o=o||{};let r;try{r=await fetch('https://api.github.com/repos/'+REPO+path,{method:o.method||'GET',cache:'no-store',headers:{Authorization:'Bearer '+(o.key||key()),Accept:o.raw?'application/vnd.github.raw+json':'application/vnd.github+json'},body:o.body?JSON.stringify(o.body):undefined})}catch(e){const x=Error('no connection to GitHub');x.code=0;throw x}
@@ -200,7 +200,7 @@ function bar(t,f,n){$('prog').hidden=false;$('pt').textContent=t;$('track').firs
 const STEP=['','Looking at the photos','Measuring','Planning the shape','Building it','Finishing up'];
 const live=j=>j.auto&&!j.model&&!(j.st&&j.st.state==='failed');
 function progress(j){if(sending===j.id)return;$('prog').hidden=!live(j);if(!live(j))return;const s=j.st;
-  if(!s)return bar('Sent. Waiting for Claude to pick it up',.03,Date.now()-j.sentAt>6e5?'This is taking longer than it should. Check step 3 under Connect Claude, and that the task shows a run.':'This can take a few minutes. You can close this page.');
+  if(!s)return bar('Sent. Waiting for Claude to pick it up',.03,Date.now()-j.sentAt>6e5?'This is taking longer than it should. Check step 2 under Connect Claude, and that the task shows a run.':'This can take a few minutes. You can close this page.');
   if(s.state==='done')return bar('Done. Getting the model',1);const n=Math.min(5,Math.max(1,+s.step||1));bar('Step '+n+' of 5: '+STEP[n],(n-.5)/5,(s.message?s.message+'. ':'').replace('..','.')+'You can close this page and come back.')}
 let polling=false;
 async function poll(){if(polling||!key())return;polling=true;
@@ -212,17 +212,15 @@ async function poll(){if(polling||!key())return;polling=true;
   finally{polling=false}}
 setInterval(()=>{if(!document.hidden&&jobs.some(live))poll()},20000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
 async function fetchFile(j,n,b){b.disabled=true;const o=b.textContent;b.textContent='Getting it\u2026';try{const a=n==='model.glb'?await get(j.model):await gh('/contents/jobs/'+j.id+'/'+n+'?ref='+branch(),{raw:'bytes'}),u=URL.createObjectURL(new Blob([a],{type:'application/octet-stream'})),l=el('a',{href:u,download:(j.name.replace(/[^\p{L}\p{N} _-]/gu,'').trim()||'model')+n.slice(5)});document.body.append(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),6e4)}catch(e){$('jm').textContent="That file didn't download: "+e.message+'.'}b.textContent=o;b.disabled=false}
-$('l1').href='https://github.com/new?owner=VirtualVoltage&name=photo-jobs&visibility=private&description=Photo+jobs+for+Claude';
 $('l2').href='https://github.com/settings/personal-access-tokens/new?name=Photo+to+model&description=Lets+the+Photo+to+model+page+use+photo-jobs&expires_in=90&contents=write';
-$('cp').onclick=()=>flash($('cp'),copyText(GO)?'Copied':'Copying failed');
 function connText(){$('conn').textContent=key()?'Claude is connected':'Connect Claude';$('off').hidden=!key()}
 $('conn').onclick=()=>{side(false);location.hash='connect'};
 $('off').onclick=()=>{LS.set('ptm-key',null);$('km').textContent='Disconnected. The key is gone from this phone.';connText()};
 $('check').onclick=async()=>{const k=$('key').value.trim(),m=(t,b)=>{$('km').textContent=t;$('km').className=b?'bad':''};if(!k)return m('Paste the key first.',1);$('check').disabled=true;m('Checking\u2026');
   try{const r=await gh('',{key:k});if(!r.private)throw Error('that folder is public, so anyone could see your photos. Make it private first');const text=await (await fetch('START.md')).text();let sha;try{sha=(await gh('/contents/START.md',{key:k})).sha}catch(e){if(e.code!==404)throw e}
     await gh('/contents/START.md',{key:k,method:'PUT',body:{message:'Instructions for Claude',content:await b64(new TextEncoder().encode(text)),sha,branch:sha?r.default_branch:undefined}});
-    LS.set('ptm-key',k);LS.set('ptm-branch',r.default_branch);if(key()!==k)throw Error('this browser won\u2019t save the key. Turn off private browsing');$('key').value='';m('Connected. Now do step 3 and you\u2019re set.')}
-  catch(e){m(e.code===404?'The key can\u2019t see photo-jobs. Make the folder first, then pick it when you make the key.':e.code===403?'The key can see the folder but can\u2019t save to it. Contents needs to be set to Read and write.':'That didn\u2019t work: '+e.message+'.',1)}
+    LS.set('ptm-key',k);LS.set('ptm-branch',r.default_branch);if(key()!==k)throw Error('this browser won\u2019t save the key. Turn off private browsing');$('key').value='';m('Connected. Now do step 2 and you\u2019re set.')}
+  catch(e){m(e.code===404?'The key can\u2019t see photo-jobs. Pick photo-jobs under Only select repositories when you make the key.':e.code===403?'The key can see the folder but can\u2019t save to it. Contents needs to be set to Read and write.':'That didn\u2019t work: '+e.message+'.',1)}
   $('check').disabled=false;connText()};
 
 /* ---------- list and pages ---------- */
