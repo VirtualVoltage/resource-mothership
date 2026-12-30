@@ -6,6 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Photo to model">
 <meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob: data: https://api.github.com; base-uri 'none'; form-action 'none'">
 <title>Photo to model</title>
 <style>
 :root{--bg:#fff;--ink:#101a3a;--soft:#5a6484;--line:#d9deee;--panel:#f1f4fd;--blue:#2148d4;--go:#ff6a4d;--goink:#2a0a02;--bad:#b3261e}
@@ -45,16 +46,19 @@ button:disabled{opacity:.5}.go{background:var(--go);color:var(--goink)}
 #send,#share{min-height:56px;font-size:19px;padding:0 30px}@media(max-width:640px){#send,#share{width:100%}}
 #job .in>*+*{margin-top:22px}#job h2{font-size:32px}#job h3{font-size:21px;margin-bottom:10px}
 #stage{position:relative;background:var(--blue);border-radius:20px;overflow:hidden;height:56vh;min-height:320px;max-height:560px;color:#fff}#stage canvas{display:block;width:100%;height:100%;touch-action:none}#vm{position:absolute;bottom:12px;left:16px;right:16px;text-align:center;pointer-events:none}
-ol{margin:0;padding-left:24px}li+li{margin-top:6px}
+#setup .in{max-width:680px}#setup .in>*+*{margin-top:20px}#setup h2{font-size:32px}#setup ol{margin:0;padding-left:26px}#setup li{padding-left:4px}#setup li+li{margin-top:26px}#setup li b{font-weight:600}#setup li>*+*{margin-top:10px}#setup li p{color:var(--soft)}
+a.btn{display:inline-flex;align-items:center;min-height:48px;padding:0 20px;border-radius:12px;font-weight:600;background:var(--panel);color:var(--ink);text-decoration:none}
+#track{height:10px;border-radius:5px;background:var(--panel);overflow:hidden;margin-top:12px}#track i{display:block;height:100%;width:0;background:var(--go);transition:width .4s}
+#cmp img{width:100%;border-radius:14px;display:block}#sz{display:grid;grid-template-columns:1fr auto;gap:6px 20px}#sz dt{color:var(--soft)}#sz dd{font-weight:600;text-align:right}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
-<nav id="side" aria-label="Your models"><button class="go" id="new">New model</button><h2>Your models</h2><p class="msg" id="empty" style="padding:0 8px"></p><div id="list"></div></nav>
+<nav id="side" aria-label="Your models"><button class="go" id="new">New model</button><h2>Your models</h2><p class="msg" id="empty" style="padding:0 8px"></p><div id="list"></div><button id="conn" style="margin:10px 0 16px"></button></nav>
 <button id="shade" aria-label="Close the list" hidden></button>
 <div id="page">
 <div id="bar"><button id="menu">Your models</button><button id="new2">New</button></div>
-<header class="band" id="top"><div class="in"><div><h1>Photo to model</h1><p>Add photos of any object, send them to Claude, get a true-size 3D model.</p></div><canvas id="hero" role="img" aria-label="A game controller shell drawn as a turning wireframe"></canvas></div></header>
+<header class="band" id="top"><div class="in"><div><h1>Photo to model</h1><p>Add photos of any object and Claude turns them into a true-size 3D model.</p></div><canvas id="hero" role="img" aria-label="A game controller shell drawn as a turning wireframe"></canvas></div></header>
 <section class="band" id="make"><div class="in">
   <label id="drop"><input id="file" type="file" accept="image/*" multiple><b>Add photos</b><span>8 to 20 sharp shots from all around. Put a coin beside the object in one of them so the size comes out right.</span></label>
   <div id="pics" hidden></div>
@@ -69,15 +73,29 @@ ol{margin:0;padding-left:24px}li+li{margin-top:6px}
 <section class="band" id="job" hidden><div class="in">
   <div><h2 id="jt"></h2><p class="msg" id="js" style="margin-top:6px"></p></div>
   <div id="stage" hidden><canvas id="view" aria-label="3D model. Drag to turn it, pinch to zoom."></canvas><p id="vm" role="status"></p></div>
+  <div id="prog" hidden><p id="pt" role="status" style="font-weight:600;font-size:19px"></p><div id="track"><i></i></div><p class="msg" id="pn" style="margin-top:10px"></p></div>
   <div id="go">
-    <button class="go" id="share">Preparing the photos…</button>
-    <div class="row" style="margin-top:10px"><button id="save">Save the file instead</button></div>
+    <button class="go" id="share">Send to Claude</button>
     <p class="msg" id="how" style="margin-top:14px"></p>
+    <div class="row" id="alt" style="margin-top:12px"><button id="copy">Copy the message</button><button id="auto">Make it start by itself</button></div>
   </div>
-  <div><h3 id="addh">When Claude finishes</h3><p class="msg" id="addp" style="margin-bottom:12px">Save the .glb file it gives you, then add it here to see it in 3D.</p><button id="add">Add the finished model</button><input id="gf" type="file" hidden></div>
+  <div id="res" hidden><h3>Main sizes</h3><dl id="sz"></dl></div>
+  <div id="cmp" hidden><h3>Photos beside the model</h3><img alt="The real photos next to the finished model"></div>
+  <div class="row" id="files" hidden></div>
+  <div id="addbox"><h3 id="addh">When Claude finishes</h3><p class="msg" id="addp" style="margin-bottom:12px">Save the .glb file it gives you, then add it here to see it in 3D.</p><button id="add">Add the finished model</button><input id="gf" type="file" hidden></div>
   <div><h3>Photos</h3><div id="shots"></div></div>
   <div class="row"><button id="del">Delete this model</button><button id="sure" class="go" hidden>Yes, delete it for good</button></div>
   <p class="msg" id="jm" role="status"></p>
+</div></section>
+<section class="band" id="setup" hidden><div class="in">
+  <h2>Connect Claude</h2>
+  <p>Do this once. After that, Make the model starts Claude by itself and the finished model shows up here.</p>
+  <ol>
+    <li><b>Make a private folder on GitHub</b><p>Your photos and finished models go here, where only you can see them. Leave everything as it’s filled in and tap Create repository.</p><a class="btn" target="_blank" rel="noopener" id="l1">Open GitHub</a></li>
+    <li><b>Give this page a key to that folder</b><p>Under Repository access, pick Only select repositories, then photo-jobs. Generate the key, copy it and paste it here. It stays on this phone and only opens that one folder.</p><a class="btn" target="_blank" rel="noopener" id="l2">Make the key</a><label class="f">Key<input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_"></label><button class="go" id="check">Connect</button><p id="km" role="status"></p></li>
+    <li><b>Tell Claude to watch the folder</b><p>Make a new scheduled task and paste in the instructions. For the trigger pick GitHub event, the photo-jobs folder, then Release published. Pick photo-jobs as the repository too, and install the Claude app on GitHub if it asks.</p><div class="row"><button id="cp">Copy the instructions</button><a class="btn" target="_blank" rel="noopener" href="https://claude.ai/code/routines">Open Claude</a></div></li>
+  </ol>
+  <div class="row"><button id="off" hidden>Disconnect this phone</button></div>
 </div></section>
 </div>
 <script>
@@ -134,47 +152,100 @@ $('file').onchange=e=>{const f=[].slice.call(e.target.files);e.target.value='';a
 $('send').onclick=async()=>{const ph=draft.filter(p=>p.id).map(p=>({id:p.id,thumb:p.thumb}));if(!ph.length)return;
   const j={id:uid(),name:$('name').value.trim()||'New object',note:$('note').value.trim(),kind:document.querySelector('[name=kind]:checked').value,photos:ph,created:Date.now(),sent:false,model:null};
   try{await saveJob(j)}catch(e){return tip("That didn't save: "+e.message,1)}
-  jobs.unshift(j);draft=[];$('name').value=$('note').value='';$('k1').checked=true;drawDraft();location.hash=j.id;if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})};
+  jobs.unshift(j);draft=[];$('name').value=$('note').value='';$('k1').checked=true;drawDraft();location.hash=j.id;if(key())start(j);if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})};
 
-/* ---------- one file for Claude ---------- */
-const CRC=new Uint32Array(256).map((_,n)=>{for(let k=0;k<8;k++)n=n&1?0xEDB88320^n>>>1:n>>>1;return n>>>0});
-function zip(list){const out=[],dir=[];let at=0,ds=0;for(const[n,u]of list){let c=~0;for(let i=0;i<u.length;i++)c=CRC[(c^u[i])&255]^c>>>8;c=~c>>>0;const nm=new TextEncoder().encode(n);
-    const h=cen=>{const d=new DataView(new ArrayBuffer(cen?46:30));let o=0;const w=(b,v)=>{b===4?d.setUint32(o,v,true):d.setUint16(o,v,true);o+=b};w(4,cen?0x02014b50:0x04034b50);if(cen)w(2,20);w(2,20);w(2,0x800);w(2,0);w(2,0);w(2,0x5b21);w(4,c);w(4,u.length);w(4,u.length);w(2,nm.length);w(2,0);if(cen){w(2,0);w(2,0);w(2,0);w(4,0);w(4,at)}return new Uint8Array(d.buffer)};
-    const cd=h(true);dir.push(cd,nm);ds+=cd.length+nm.length;const lh=h(false);out.push(lh,nm,u);at+=lh.length+nm.length+u.length}
-  const e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,list.length,true);e.setUint16(10,list.length,true);e.setUint32(12,ds,true);e.setUint32(16,at,true);return new Blob([...out,...dir,new Uint8Array(e.buffer)],{type:'application/zip'})}
-const clean=s=>s.replace(/[^\p{L}\p{N} _-]/gu,'').trim()||'object';
+/* ---------- sending ---------- */
 const words=j=>'Model the object in the attached photos. Use my scan-to-model skill and follow it from start to finish without asking me anything.\n\nObject: '+(j.name==='New object'?'work it out from the photos':j.name)+'\nMade for: '+j.kind+'\nMy request: '+(j.note||'none, just model it as it is')+'\n\nTreat this as a new object and do not use sizes from past chats. When you finish, send me the .blend, a .glb under 20 MB at real size, the side-by-side picture, the main sizes and how long each step took.'+(j.kind==='visual copy'?'':' Include an .stl or .3mf for printing.')+'\n';
+const copyText=t=>{const x=el('textarea',{value:t,readOnly:true});x.style.cssText='position:fixed;top:0;left:0;opacity:0;font-size:16px';document.body.append(x);x.select();x.setSelectionRange(0,t.length);let ok=false;try{ok=document.execCommand('copy')}catch(e){}x.remove();return ok};
+const flash=(b,t)=>{const o=b.textContent;b.textContent=t;setTimeout(()=>{b.textContent=o},2000)};
 let pack=null;
-async function prepare(j){pack=null;$('share').disabled=$('save').disabled=true;$('share').textContent='Preparing the photos\u2026';
-  try{const l=[['START HERE.txt',new TextEncoder().encode(words(j))]];for(let i=0;i<j.photos.length;i++){const a=await get(j.photos[i].id);if(a)l.push(['photos/photo_'+String(i+1).padStart(2,'0')+'.jpg',new Uint8Array(a)])}
-    if(open!==j.id)return;if(l.length<2)throw Error('the photos are no longer on this device');const f=new File([zip(l)],'Model this - '+clean(j.name)+'.zip',{type:'application/zip'});
-    pack={id:j.id,f};let can=false;try{can=!!(navigator.canShare&&navigator.canShare({files:[f]}))}catch(e){}
-    $('share').hidden=!can;$('save').className=can?'':'go';$('save').textContent=can?'Save the file instead':'Save the file';$('share').textContent='Send to Claude';$('share').disabled=$('save').disabled=false;
-    $('how').textContent=(can?'Tap Send to Claude, pick Claude in the share menu, and send it. If Claude isn\u2019t in the menu, save the file, then attach it in a new Claude chat with the + button.':'Save the file, then attach it in a new Claude chat with the + button.')+' Your photos and note are inside ('+(f.size/1e6).toFixed(1)+' MB). If it needs a message, type \u201cmodel this\u201d.'
-  }catch(e){if(open===j.id){$('share').textContent='Not ready';$('how').textContent="The file couldn't be made: "+e.message}}}
-const sent=async()=>{const j=jobs.find(q=>q.id===open);if(j&&!j.sent){j.sent=true;await saveJob(j);drawList();head(j)}};
-$('share').onclick=()=>{if(pack)navigator.share({files:[pack.f]}).then(sent).catch(e=>{if(e.name!=='AbortError')$('jm').textContent='Sharing didn\u2019t work. Use Save the file instead.'})};
-$('save').onclick=()=>{if(!pack)return;const u=URL.createObjectURL(pack.f),a=el('a',{href:u,download:pack.f.name});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),6e4);sent()};
+async function prepare(j){pack=null;$('share').disabled=true;$('share').hidden=false;
+  if(key()){$('share').disabled=!!sending;$('share').textContent=j.st&&j.st.state==='failed'?'Try again':'Send to Claude';$('how').textContent='';$('alt').hidden=true;return}
+  $('alt').hidden=false;$('share').textContent='Getting the photos\u2026';
+  try{const l=[];for(let i=0;i<j.photos.length;i++){const a=await get(j.photos[i].id);if(a)l.push(new File([a],'photo_'+String(i+1).padStart(2,'0')+'.jpg',{type:'image/jpeg'}))}
+    if(open!==j.id)return;if(!l.length)throw Error('they are no longer on this device');let can=false;try{can=!!(navigator.canShare&&navigator.canShare({files:l}))}catch(e){}
+    pack={id:j.id,f:l};$('share').textContent='Send to Claude';$('share').disabled=false;$('share').hidden=!can;
+    $('how').textContent=can?'Pick Claude in the share menu. Your photos go in as photos. The message is copied too, so if it isn\u2019t already there, paste it in and send.':'This browser can\u2019t share photos. Copy the message, then add the same photos in a new Claude chat.'
+  }catch(e){if(open===j.id){$('share').textContent='Not ready';$('how').textContent="The photos couldn't be opened: "+e.message}}}
+const cur=()=>jobs.find(q=>q.id===open);
+$('share').onclick=()=>{const j=cur();if(!j)return;if(key())return start(j);if(!pack)return;const t=words(j);copyText(t);
+  navigator.share({files:pack.f,text:t}).then(async()=>{j.sent=true;await saveJob(j);drawList();head(j)}).catch(e=>{if(e.name!=='AbortError')$('jm').textContent='Sharing didn\u2019t work. Copy the message, then add the photos in a new Claude chat.'})};
+$('copy').onclick=()=>{const j=cur();if(j)flash($('copy'),copyText(words(j))?'Copied':'Copying failed')};
+$('auto').onclick=()=>{location.hash='connect'};
+
+/* ---------- straight to Claude, through a private GitHub folder ---------- */
+const REPO='VirtualVoltage/photo-jobs',GO='A new photo job was added to this repository. Read START.md and do the job it describes, from start to finish, without asking anything. Push your progress and the finished files straight to the default branch (main) as START.md says, not to a new branch.';
+const LS={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}}};
+const key=()=>LS.get('ptm-key');const branch=()=>LS.get('ptm-branch')||'main';let sending=null;
+async function gh(path,o){o=o||{};let r;try{r=await fetch('https://api.github.com/repos/'+REPO+path,{method:o.method||'GET',cache:'no-store',headers:{Authorization:'Bearer '+(o.key||key()),Accept:o.raw?'application/vnd.github.raw+json':'application/vnd.github+json'},body:o.body?JSON.stringify(o.body):undefined})}catch(e){const x=Error('no connection to GitHub');x.code=0;throw x}
+  if(!r.ok){let m='';try{m=(await r.json()).message}catch(e){}const x=Error(r.status===401?'the key stopped working, so connect again with a new one':r.status===403?'GitHub said no ('+m+')':m||'GitHub error '+r.status);x.code=r.status;throw x}
+  return o.raw==='bytes'?r.arrayBuffer():r.json()}
+const b64=a=>new Promise((y,n)=>{const f=new FileReader();f.onload=()=>y(f.result.slice(f.result.indexOf(',')+1));f.onerror=()=>n(f.error);f.readAsDataURL(new Blob([a]))});
+async function start(j){if(sending)return;sending=j.id;const say=(t,f)=>{if(open===j.id)bar(t,f,'Keep this page open until the photos are sent.')};$('go').hidden=true;$('jm').textContent='';
+  try{
+    if(!j.up){const tree=[],n=j.photos.length;
+      for(let i=0;i<n;i++){say('Sending photo '+(i+1)+' of '+n,i/n);const a=await get(j.photos[i].id);if(!a)continue;const b=await gh('/git/blobs',{method:'POST',body:{content:await b64(a),encoding:'base64'}});tree.push({path:'jobs/'+j.id+'/photos/photo_'+String(i+1).padStart(2,'0')+'.jpg',mode:'100644',type:'blob',sha:b.sha})}
+      if(!tree.length)throw Error('the photos are no longer on this device');say('Starting Claude',1);
+      tree.push({path:'jobs/'+j.id+'/job.json',mode:'100644',type:'blob',content:JSON.stringify({id:j.id,name:j.name==='New object'?'':j.name,kind:j.kind,note:j.note,created:new Date(j.created).toISOString()},null,1)});
+      for(let t=0;;t++){const h=(await gh('/git/ref/heads/'+branch())).object.sha,c=await gh('/git/commits/'+h),T=await gh('/git/trees',{method:'POST',body:{base_tree:c.tree.sha,tree}}),k=await gh('/git/commits',{method:'POST',body:{message:'New job: '+j.name,tree:T.sha,parents:[h]}});
+        try{await gh('/git/refs/heads/'+branch(),{method:'PATCH',body:{sha:k.sha}});break}catch(e){if(t>2||e.code!==422)throw e}}
+      j.up=true;await saveJob(j)}
+    say('Starting Claude',1);j.tries=(j.tries||0)+1;const tag='job-'+j.id+(j.tries>1?'-'+j.tries:'');
+    if(j.st&&j.st.state==='failed'){const f=await gh('/contents/jobs/'+j.id+'/status.json?ref='+branch()).catch(e=>{if(e.code===404)return null;throw e});if(f)await gh('/contents/jobs/'+j.id+'/status.json',{method:'DELETE',body:{message:'Try again: '+j.name,sha:f.sha,branch:branch()}})}
+    await saveJob(j);await gh('/releases',{method:'POST',body:{tag_name:tag,target_commitish:branch(),name:j.name,body:'Job folder: jobs/'+j.id}});
+    j.auto=j.sent=true;j.st=null;j.sentAt=Date.now();await saveJob(j);
+  }catch(e){if(open===j.id)$('jm').textContent="It didn't send: "+e.message+'.'}
+  sending=null;if(open===j.id)route();else drawList();poll()}
+function bar(t,f,n){$('prog').hidden=false;$('pt').textContent=t;$('track').firstChild.style.width=Math.round(f*100)+'%';$('pn').textContent=n||''}
+const STEP=['','Looking at the photos','Measuring','Planning the shape','Building it','Finishing up'];
+const live=j=>j.auto&&!j.model&&!(j.st&&j.st.state==='failed');
+function progress(j){if(sending===j.id)return;$('prog').hidden=!live(j);if(!live(j))return;const s=j.st;
+  if(!s)return bar('Sent. Waiting for Claude to pick it up',.03,Date.now()-j.sentAt>6e5?'This is taking longer than it should. Check step 3 under Connect Claude, and that the task shows a run.':'This can take a few minutes. You can close this page.');
+  if(s.state==='done')return bar('Done. Getting the model',1);const n=Math.min(5,Math.max(1,+s.step||1));bar('Step '+n+' of 5: '+STEP[n],(n-.5)/5,(s.message?s.message+'. ':'').replace('..','.')+'You can close this page and come back.')}
+let polling=false;
+async function poll(){if(polling||!key())return;polling=true;
+  try{for(const j of jobs.filter(live)){let s;try{s=JSON.parse(new TextDecoder().decode(await gh('/contents/jobs/'+j.id+'/status.json?ref='+branch(),{raw:'bytes'})))}catch(e){if(e.code===404||e instanceof SyntaxError){if(open===j.id)progress(j);continue}if(open===j.id)$('jm').textContent="Couldn't check on it: "+e.message+'.';break}
+    if(jobs.indexOf(j)<0)continue;j.st=s;if(open===j.id){$('jm').textContent='';progress(j)}
+    if(s.state==='done'){try{const m=await gh('/contents/jobs/'+j.id+'/model.glb?ref='+branch(),{raw:'bytes'});if(new DataView(m).getUint32(0,true)!==0x46546C67)throw Error('the model file is damaged');const k=uid();await put(k,new Blob([m]));
+        try{const c=await gh('/contents/jobs/'+j.id+'/compare.jpg?ref='+branch(),{raw:'bytes'}),q=uid();await put(q,new Blob([c]));j.cmp=q}catch(e){}if(jobs.indexOf(j)<0){del(k);continue}j.model=k}catch(e){if(open===j.id)$('jm').textContent="The model is done but didn't download: "+e.message+'.';await saveJob(j);continue}}
+    await saveJob(j);if((s.state==='done'||s.state==='failed')&&open===j.id)route();else drawList()}}
+  finally{polling=false}}
+setInterval(()=>{if(!document.hidden&&jobs.some(live))poll()},20000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
+async function fetchFile(j,n,b){b.disabled=true;const o=b.textContent;b.textContent='Getting it\u2026';try{const a=n==='model.glb'?await get(j.model):await gh('/contents/jobs/'+j.id+'/'+n+'?ref='+branch(),{raw:'bytes'}),u=URL.createObjectURL(new Blob([a],{type:'application/octet-stream'})),l=el('a',{href:u,download:(j.name.replace(/[^\p{L}\p{N} _-]/gu,'').trim()||'model')+n.slice(5)});document.body.append(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),6e4)}catch(e){$('jm').textContent="That file didn't download: "+e.message+'.'}b.textContent=o;b.disabled=false}
+$('l1').href='https://github.com/new?owner=VirtualVoltage&name=photo-jobs&visibility=private&description=Photo+jobs+for+Claude';
+$('l2').href='https://github.com/settings/personal-access-tokens/new?name=Photo+to+model&description=Lets+the+Photo+to+model+page+use+photo-jobs&expires_in=90&contents=write';
+$('cp').onclick=()=>flash($('cp'),copyText(GO)?'Copied':'Copying failed');
+function connText(){$('conn').textContent=key()?'Claude is connected':'Connect Claude';$('off').hidden=!key()}
+$('conn').onclick=()=>{side(false);location.hash='connect'};
+$('off').onclick=()=>{LS.set('ptm-key',null);$('km').textContent='Disconnected. The key is gone from this phone.';connText()};
+$('check').onclick=async()=>{const k=$('key').value.trim(),m=(t,b)=>{$('km').textContent=t;$('km').className=b?'bad':''};if(!k)return m('Paste the key first.',1);$('check').disabled=true;m('Checking\u2026');
+  try{const r=await gh('',{key:k});if(!r.private)throw Error('that folder is public, so anyone could see your photos. Make it private first');const text=await (await fetch('START.md')).text();let sha;try{sha=(await gh('/contents/START.md',{key:k})).sha}catch(e){if(e.code!==404)throw e}
+    await gh('/contents/START.md',{key:k,method:'PUT',body:{message:'Instructions for Claude',content:await b64(new TextEncoder().encode(text)),sha,branch:sha?r.default_branch:undefined}});
+    LS.set('ptm-key',k);LS.set('ptm-branch',r.default_branch);if(key()!==k)throw Error('this browser won\u2019t save the key. Turn off private browsing');$('key').value='';m('Connected. Now do step 3 and you\u2019re set.')}
+  catch(e){m(e.code===404?'The key can\u2019t see photo-jobs. Make the folder first, then pick it when you make the key.':e.code===403?'The key can see the folder but can\u2019t save to it. Contents needs to be set to Read and write.':'That didn\u2019t work: '+e.message+'.',1)}
+  $('check').disabled=false;connText()};
 
 /* ---------- list and pages ---------- */
-const word=j=>j.model?'Ready':j.sent?'Sent to Claude':'Not sent yet';
+const word=j=>j.model?'Ready':j.st&&j.st.state==='failed'?'Didn\u2019t work':j.auto?(j.st?'Step '+(j.st.step||1)+' of 5':'Waiting for Claude'):j.sent?'Sent to Claude':'Not sent yet';
 function drawList(){$('empty').textContent=jobs.length?'':'Everything you make will be listed here.';$('menu').textContent='Your models'+(jobs.length?' ('+jobs.length+')':'');$('list').textContent='';
   jobs.forEach(j=>{const t=j.photos[0];$('list').append(el('button',{className:'job'+(j.id===open?' sel':''),onclick:()=>{side(false);location.hash=j.id}},t?show(el('img',{alt:''}),t.thumb):el('i'),el('span',{},el('b',{textContent:j.name}),el('small',{textContent:word(j)+', '+new Date(j.created).toLocaleDateString(undefined,{month:'short',day:'numeric'})}))))})}
 const side=on=>{$('side').className=on?'on':'';$('shade').hidden=!on};$('menu').onclick=()=>side(true);$('shade').onclick=()=>side(false);$('new').onclick=$('new2').onclick=()=>{side(false);location.hash=''};
-function head(j){$('jt').textContent=j.name;$('js').textContent=(j.model?'Ready.':j.sent?'Sent to Claude.':'Not sent yet.')+(j.note?' Your note: '+j.note:'')}
-function route(){const j=jobs.find(q=>q.id===location.hash.slice(1));open=j?j.id:null;$('job').hidden=!j;$('make').hidden=$('top').hidden=!!j;drawList();stop3d();$('jm').textContent='';$('sure').hidden=true;scrollTo(0,0);if(!j)return;head(j);
+function head(j){$('jt').textContent=j.name;$('js').textContent=(j.model?'Ready'+(j.st&&j.st.minutes?' in '+Math.round(j.st.minutes)+' minutes':'')+'.':j.st&&j.st.state==='failed'?'It didn\u2019t work. '+(j.st.message||''):j.sent?'Sent to Claude.':'Not sent yet.')+(j.note?' Your note: '+j.note:'')}
+function route(){const setup=location.hash==='#connect';$('setup').hidden=!setup;connText();const j=jobs.find(q=>q.id===location.hash.slice(1));open=j?j.id:null;$('job').hidden=!j;$('make').hidden=$('top').hidden=!!j||setup;drawList();stop3d();if(route.at!==location.hash)$('jm').textContent='';$('sure').hidden=true;if(route.at!==location.hash)scrollTo(0,0);route.at=location.hash;if(!j)return;head(j);progress(j);const S=j.st||{};
+  $('go').hidden=!!j.model||live(j)||sending===j.id;$('addbox').hidden=!!j.auto||(!!key()&&!j.sent);$('res').hidden=!(j.model&&S.sizes&&S.sizes.length);$('sz').textContent='';(S.sizes||[]).forEach(z=>$('sz').append(el('dt',{textContent:z.what+(z.how?' ('+z.how+')':'')}),el('dd',{textContent:z.mm+' mm'})));
+  $('cmp').hidden=!j.cmp;if(j.cmp)show($('cmp').querySelector('img'),j.cmp);$('files').textContent='';$('files').hidden=!j.model;if(j.model)[['model.glb','Save the 3D file'],['model.stl','Save the printing file'],['model.blend','Save the Blender file']].forEach(q=>{if(q[0]==='model.glb'||(j.auto&&(S.files||[]).includes(q[0]))){const b=el('button',{textContent:q[1]});b.onclick=()=>fetchFile(j,q[0],b);$('files').append(b)}});
   $('stage').hidden=!j.model;$('addh').textContent=j.model?'Got a newer version?':'When Claude finishes';$('addp').hidden=!!j.model;$('add').textContent=j.model?'Replace the model':'Add the finished model';$('add').className=j.sent&&!j.model?'go':'';
   $('shots').textContent='';j.photos.forEach((p,i)=>$('shots').append(el('div',{className:'pic'},show(el('img',{alt:'Photo '+(i+1)}),p.thumb))));prepare(j);if(j.model)show3d(j)}
 addEventListener('hashchange',route);
-$('del').onclick=()=>{$('sure').hidden=!$('sure').hidden};
-$('sure').onclick=async()=>{const j=jobs.find(q=>q.id===open);if(!j)return;await tx('jobs','readwrite',s=>s.delete(j.id));for(const p of j.photos){del(p.id);del(p.thumb)}if(j.model)del(j.model);jobs=jobs.filter(q=>q!==j);location.hash=''};
+$('del').onclick=()=>{const on=$('sure').hidden=!$('sure').hidden,j=cur();$('jm').textContent=!on&&j&&j.up?'This removes it from this phone. The copy in your private GitHub folder stays.':''};
+$('sure').onclick=async()=>{const j=jobs.find(q=>q.id===open);if(!j)return;await tx('jobs','readwrite',s=>s.delete(j.id));for(const p of j.photos){del(p.id);del(p.thumb)}if(j.model)del(j.model);if(j.cmp)del(j.cmp);jobs=jobs.filter(q=>q!==j);location.hash=''};
 $('add').onclick=()=>$('gf').click();
 $('gf').onchange=async e=>{const f=e.target.files[0],j=jobs.find(q=>q.id===open);e.target.value='';if(!f||!j)return;const a=await bytes(f);if(new DataView(a).getUint32(0,true)!==0x46546C67){$('jm').textContent='That isn\u2019t a .glb file. Pick the .glb Claude sent you.';return}
   const k=uid(),old=j.model;try{await put(k,f)}catch(x){$('jm').textContent="That didn't save: "+x.message;return}j.model=k;j.sent=true;await saveJob(j);if(old)del(old);route()};
 
 /* ---------- 3D ---------- */
-let V=null,libs=null;const CDN='https://cdn.jsdelivr.net/npm/three@0.147.0/';const script=s=>new Promise((y,n)=>document.head.append(el('script',{src:s,onload:y,onerror:n})));
-const three=()=>libs=libs||script(CDN+'build/three.min.js').then(()=>Promise.all(['controls/OrbitControls','loaders/GLTFLoader','environments/RoomEnvironment'].map(s=>script(CDN+'examples/js/'+s+'.js')))).catch(e=>{libs=null;throw e});
+let V=null,libs=null;const script=s=>new Promise((y,n)=>document.head.append(el('script',{src:s,onload:y,onerror:n})));
+const three=()=>libs=libs||script('lib/three.min.js').then(()=>Promise.all(['OrbitControls','GLTFLoader','RoomEnvironment'].map(s=>script('lib/'+s+'.js')))).catch(e=>{libs=null;throw e});
 function stop3d(){if(!V)return;const v=V;V=null;cancelAnimationFrame(v.raf);if(v.ro)v.ro.disconnect();if(v.ctl)v.ctl.dispose();if(v.r){v.r.dispose();if(v.r.forceContextLoss)v.r.forceContextLoss()}$('view').replaceWith($('view').cloneNode())}
 async function show3d(j){const me=V={};const say=t=>{if(V===me)$('vm').textContent=t};say('Loading the model\u2026');
   try{const a=await get(j.model);await three();if(V!==me)return;const T=THREE,cv=$('view'),r=me.r=new T.WebGLRenderer({canvas:cv,antialias:true,alpha:true});r.setPixelRatio(Math.min(devicePixelRatio||1,2));r.outputEncoding=T.sRGBEncoding;r.toneMapping=T.ACESFilmicToneMapping;r.toneMappingExposure=.62;
@@ -187,7 +258,7 @@ async function show3d(j){const me=V={};const say=t=>{if(V===me)$('vm').textConte
     (function loop(){if(V!==me)return;me.raf=requestAnimationFrame(loop);if(document.hidden)return;ctl.update();r.render(sc,cam)})();
   }catch(e){console.error(e);say("The 3D view didn't load. Check your connection and open this again.")}}
 
-tx('jobs','readonly',s=>s.getAll()).then(l=>{jobs=l.sort((a,b)=>b.created-a.created);route()}).catch(e=>{drawList();tip('This browser won\u2019t save anything here, so past models can\u2019t be kept. Turn off private browsing and reload.',1)});
+tx('jobs','readonly',s=>s.getAll()).then(l=>{jobs=l.sort((a,b)=>b.created-a.created);route();poll()}).catch(e=>{drawList();tip('This browser won\u2019t save anything here, so past models can\u2019t be kept. Turn off private browsing and reload.',1)});
 })();
 </script>
 </body>
